@@ -1,0 +1,63 @@
+#!/bin/sh
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# fp5-dsp-start: starts the audio DSP (ADSP, remoteproc 3700000.remoteproc)
+# of the FP5. The ADSP runs the battery and USB-C management (pmic_glink)
+# and audio. Its firmware stays out of the initramfs (hook
+# fp5-no-dsp-firmware), because with it USB did not work in the initramfs.
+# So the kernel does not start the ADSP by itself; this script does it in the
+# running system, after pd-mapper. Started by fp5-dsp-start.service.
+# The ADSP also takes over USB-C. It must be ready before mobile-usb-gadget
+# enables the USB gadget: when it started right after the gadget, the Mac saw
+# no USB device (device, 2026-12-06). So after the start this script waits up
+# to UCSI_WAIT seconds for the USB-C driver (ucsi power supply).
+# FP5_SYSCLASS and FP5_UCSI_WAIT exist only for the tests.
+
+SYSCLASS="${FP5_SYSCLASS:-/sys/class}"
+ADSP="3700000.remoteproc"
+UCSI_WAIT="${FP5_UCSI_WAIT:-10}"
+
+wait_for_ucsi() {
+  n=0
+  while [ "$n" -lt "$UCSI_WAIT" ]; do
+    for p in "$SYSCLASS"/power_supply/ucsi-source-psy-*; do
+      if [ -e "$p" ]; then
+        echo "fp5-dsp-start: USB-C (ucsi) is ready."
+        return 0
+      fi
+    done
+    n=$((n + 1))
+    sleep 1
+  done
+  [ "$UCSI_WAIT" -eq 0 ] || echo "fp5-dsp-start: ucsi is not ready after $UCSI_WAIT s. Going on."
+}
+
+for r in "$SYSCLASS"/remoteproc/remoteproc*; do
+  [ -f "$r/name" ] || continue
+  [ "$(cat "$r/name")" = "$ADSP" ] || continue
+  if [ "$(cat "$r/state")" = "running" ]; then
+    echo "fp5-dsp-start: $ADSP is already running."
+  elif echo start > "$r/state"; then
+    echo "fp5-dsp-start: started $ADSP."
+    wait_for_ucsi
+  else
+    echo "fp5-dsp-start: cannot start $ADSP." >&2
+  fi
+  exit 0
+done
+echo "fp5-dsp-start: $ADSP not found."
+exit 0

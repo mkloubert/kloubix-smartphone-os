@@ -1,0 +1,165 @@
+#!/bin/sh
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# initramfs init-premount script: USB network for unlocking over SSH.
+# It makes a USB Ethernet (ECM) gadget, gives usb0 the address 10.66.0.1/24
+# and starts busybox udhcpd, so the Mac gets an address from 10.66.0.10-20.
+# The Mobian kernel has the legacy g_ether gadget built in (CONFIG_USB_ETH=y).
+# It binds the USB device controller first and offers RNDIS, which macOS cannot
+# use. So the script unbinds g_ether first (like /usr/local/sbin/fp5-usb-free-udc
+# in the system). If the controller is still in use, the script makes no own
+# gadget and uses the existing usb0.
+# udhcpd sends no router and no DNS server, so the Mac keeps its own routes.
+# dropbear (dropbear-initramfs) then listens on port 2222.
+# The work runs in the background, so the boot does not wait for it.
+# Log: /run/fp5-usbnet.log. init-bottom/fp5-usbnet removes it all again.
+# FP5_CONFIGFS, FP5_SYSCLASS, FP5_SYSBUS, FP5_RUNDIR, FP5_USBNET_FOREGROUND exist
+# only for the tests.
+
+case "${1:-}" in
+  prereqs)
+    echo "udev"
+    exit 0
+    ;;
+esac
+
+CONFIGFS="${FP5_CONFIGFS:-/sys/kernel/config}"
+SYSCLASS="${FP5_SYSCLASS:-/sys/class}"
+SYSBUS="${FP5_SYSBUS:-/sys/bus}"
+RUNDIR="${FP5_RUNDIR:-/run}"
+G="$CONFIGFS/usb_gadget/fp5init"
+ADDR=10.66.0.1
+
+# fp5_usbnet_free_udc: unbinds the built-in g_ether gadget driver.
+fp5_usbnet_free_udc() {
+  d="$SYSBUS/gadget/drivers/g_ether"
+  [ -d "$d" ] || return 0
+  for dev in "$d"/gadget*; do
+    [ -e "$dev" ] || continue
+    if echo "${dev##*/}" > "$d/unbind"; then
+      echo "fp5-usbnet: unbound g_ether from ${dev##*/}."
+    else
+      echo "fp5-usbnet: cannot unbind g_ether from ${dev##*/}."
+    fi
+  done
+}
+
+# fp5_usbnet_gadget <udc>: makes the ECM gadget and binds it to <udc>.
+fp5_usbnet_gadget() {
+  mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/ecm.usb0" || return 1
+  echo 0x1d6b > "$G/idVendor"
+  echo 0x0104 > "$G/idProduct"
+  echo "KloubiX" > "$G/strings/0x409/manufacturer"
+  echo "FP5 unlock" > "$G/strings/0x409/product"
+  echo "fp5-initramfs" > "$G/strings/0x409/serialnumber"
+  # Fixed MAC addresses, so the Mac sees the same network device each time.
+  echo 02:66:00:00:00:01 > "$G/functions/ecm.usb0/dev_addr"
+  echo 02:66:00:00:00:02 > "$G/functions/ecm.usb0/host_addr"
+  echo "ECM" > "$G/configs/c.1/strings/0x409/configuration"
+  [ -L "$G/configs/c.1/ecm.usb0" ] || ln -s "$G/functions/ecm.usb0" "$G/configs/c.1/ecm.usb0"
+  echo "$1" > "$G/UDC" 2> /dev/null || return 1
+}
+
+# fp5_usbnet_remove_gadget: removes the gadget of fp5_usbnet_gadget.
+fp5_usbnet_remove_gadget() {
+  [ -d "$G" ] || return 0
+  echo "" > "$G/UDC" 2> /dev/null
+  rm -f "$G/configs/c.1/ecm.usb0"
+  rmdir "$G/configs/c.1/strings/0x409" "$G/configs/c.1" "$G/functions/ecm.usb0" \
+    "$G/strings/0x409" "$G" 2> /dev/null
+}
+
+fp5_usbnet_setup() {
+  if [ ! -d "$CONFIGFS/usb_gadget" ]; then
+    mount -t configfs configfs "$CONFIGFS"
+    if [ ! -d "$CONFIGFS/usb_gadget" ]; then
+      echo "fp5-usbnet: configfs with usb_gadget is not available."
+      return 1
+    fi
+  fi
+
+  # Wait up to 30 seconds for the USB device controller (dwc3).
+  udc=""
+  n=0
+  while :; do
+    udc="$(ls "$SYSCLASS/udc" 2> /dev/null | head -n 1)"
+    [ -z "$udc" ] || break
+    n=$((n + 1))
+    if [ "$n" -gt 30 ]; then
+      echo "fp5-usbnet: no USB device controller found."
+      return 1
+    fi
+    sleep 1
+  done
+
+  # g_ether binds while the controller registers. Give it a moment, so it is
+  # bound (and can be unbound) before the own gadget is made.
+  sleep 1
+  fp5_usbnet_free_udc
+  ifname=usb0
+  if [ -n "$(cat "$SYSCLASS/udc/$udc/function" 2> /dev/null)" ]; then
+    echo "fp5-usbnet: $udc is already used by a gadget. Using $ifname."
+  elif fp5_usbnet_gadget "$udc"; then
+    : > "$RUNDIR/fp5-usbnet.gadget"
+    ifname="$(cat "$G/functions/ecm.usb0/ifname" 2> /dev/null)"
+    case "$ifname" in
+      "" | *unnamed*) ifname=usb0 ;;
+    esac
+  else
+    echo "fp5-usbnet: cannot bind the gadget to $udc. Trying $ifname."
+    fp5_usbnet_remove_gadget
+  fi
+
+  n=0
+  while [ ! -e "$SYSCLASS/net/$ifname" ]; do
+    n=$((n + 1))
+    if [ "$n" -gt 10 ]; then
+      echo "fp5-usbnet: network device $ifname did not appear."
+      return 1
+    fi
+    sleep 1
+  done
+  ip address add "$ADDR/24" dev "$ifname"
+  ip link set dev "$ifname" up
+
+  cat > "$RUNDIR/fp5-udhcpd.conf" << CONF
+interface $ifname
+start 10.66.0.10
+end 10.66.0.20
+max_leases 11
+lease_file $RUNDIR/fp5-udhcpd.leases
+pidfile $RUNDIR/fp5-udhcpd.pid
+opt subnet 255.255.255.0
+opt lease 3600
+CONF
+  : > "$RUNDIR/fp5-udhcpd.leases"
+  udhcpd -S "$RUNDIR/fp5-udhcpd.conf"
+  echo "fp5-usbnet: $ifname is up with $ADDR on $udc."
+}
+
+if [ "${FP5_USBNET_FOREGROUND:-}" = 1 ]; then
+  fp5_usbnet_setup
+  exit $?
+fi
+# The background job writes its own pid (the pid of the subshell) and removes
+# the file at the end, so init-bottom never kills a reused pid.
+{
+  sh -c 'echo "$PPID"' > "$RUNDIR/fp5-usbnet.pid"
+  fp5_usbnet_setup
+  rm -f "$RUNDIR/fp5-usbnet.pid"
+} > "$RUNDIR/fp5-usbnet.log" 2>&1 &
+exit 0

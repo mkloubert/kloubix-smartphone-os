@@ -1,0 +1,46 @@
+#!/bin/sh
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# initramfs hook: settings for dropbear (dropbear-initramfs) in the initramfs.
+# It changes only the copy of dropbear.conf inside the initramfs. The file
+# /etc/dropbear/initramfs/dropbear.conf is a conffile and stays unchanged,
+# so package upgrades do not stop at a conffile question.
+# Port 2222 (the normal system uses 22 with other host keys), no password
+# logins, no port forwarding.
+
+PREREQ="dropbear"
+case "${1:-}" in
+  prereqs)
+    echo "$PREREQ"
+    exit 0
+    ;;
+esac
+
+conf="$DESTDIR/etc/dropbear/dropbear.conf"
+if [ ! -f "$conf" ]; then
+  echo "fp5-usbnet: $conf is missing. Is dropbear-initramfs installed? ./fp5 unlock will not work." >&2
+  exit 0
+fi
+cat >> "$conf" << 'CONF'
+
+# Added by KloubiX Smartphone OS (hook fp5-usbnet).
+DROPBEAR_OPTIONS="-p 2222 -s -j -k"
+# If dropbear did not start (no network device), do not wait 60 s at the end
+# of the initramfs. init-bottom/fp5-usbnet stops what is left.
+DROPBEAR_SHUTDOWN_TIMEOUT=5
+CONF
+exit 0

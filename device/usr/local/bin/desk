@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# desk start|stop|restart|status|enable-autostart|disable-autostart
+# desk vnc on|off|status
+# Switches between the console (getty@tty1) and the Phosh desktop. start, stop
+# and restart need no sudo (polkit rule 50-fp5-desk.rules). stop runs through
+# fp5-desk-stop.service, so it also works from a terminal inside Phosh.
+# The autostart switch uses sudo.
+# vnc on starts wayvnc inside the Phosh session, only on 127.0.0.1:5900.
+# Use it through an SSH tunnel (./fp5 vnc). There is no VNC password.
+set -euo pipefail
+
+usage() {
+  echo "Usage: desk start|stop|restart|status|enable-autostart|disable-autostart" >&2
+  echo "       desk vnc on|off|status   (remote screen, only on 127.0.0.1:5900)" >&2
+  echo "Note: run restart over SSH or on the console, not inside Phosh." >&2
+  exit 2
+}
+
+desk_start() {
+  systemctl start phosh.service
+}
+
+desk_stop() {
+  systemctl start --no-block fp5-desk-stop.service
+}
+
+# Waits up to about 10 s until phosh.service and the stop service are done.
+desk_wait_stopped() {
+  local i
+  for i in $(seq 1 10); do
+    if ! systemctl is-active phosh.service >/dev/null 2>&1 &&
+       ! systemctl is-active fp5-desk-stop.service >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "ERROR: phosh.service did not stop in time." >&2
+  return 1
+}
+
+desk_vnc_active() {
+  systemctl --user is-active --quiet fp5-wayvnc
+}
+
+# Prints the first Wayland socket name in $XDG_RUNTIME_DIR (not a .lock file).
+desk_wayland_socket() {
+  local f
+  for f in "$XDG_RUNTIME_DIR"/wayland-*; do
+    case "$f" in *.lock) continue ;; esac
+    if [ -S "$f" ]; then
+      basename "$f"
+      return 0
+    fi
+  done
+  return 1
+}
+
+desk_vnc_on() {
+  local sock
+  if ! systemctl is-active phosh.service >/dev/null 2>&1; then
+    echo "ERROR: The desktop is not running. Start it with: desk start" >&2
+    exit 1
+  fi
+  if desk_vnc_active; then
+    echo "Note: VNC is already on."
+    return 0
+  fi
+  sock="$(desk_wayland_socket)" || {
+    echo "ERROR: No Wayland socket found. Is the desktop running?" >&2
+    exit 1
+  }
+  # Forget an old failed unit with the same name.
+  systemctl --user reset-failed fp5-wayvnc 2>/dev/null || true
+  systemd-run --user --collect --unit=fp5-wayvnc \
+    --setenv=WAYLAND_DISPLAY="$sock" \
+    --setenv=XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+    wayvnc 127.0.0.1 5900
+  sleep "${FP5_DESK_WAIT:-1}"
+  if ! desk_vnc_active; then
+    echo "ERROR: wayvnc stopped. See: journalctl --user -u fp5-wayvnc" >&2
+    exit 1
+  fi
+}
+
+desk_vnc() {
+  if [ "$(id -u)" = 0 ]; then
+    echo "ERROR: Run desk vnc as your normal user, not with sudo." >&2
+    exit 1
+  fi
+  : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+  export XDG_RUNTIME_DIR
+  case "${1:-}" in
+    on) desk_vnc_on ;;
+    off) systemctl --user stop fp5-wayvnc 2>/dev/null || true ;;
+    status)
+      if desk_vnc_active; then echo "on"; else echo "off"; fi
+      ;;
+    *) usage ;;
+  esac
+}
+
+if [ "${1:-}" = vnc ]; then
+  [ $# -eq 2 ] || usage
+  desk_vnc "$2"
+  exit 0
+fi
+
+[ $# -eq 1 ] || usage
+case "$1" in
+  start) desk_start ;;
+  stop) desk_stop ;;
+  restart) desk_stop; desk_wait_stopped; desk_start ;;
+  status)
+    if systemctl is-active phosh.service >/dev/null 2>&1; then
+      echo "running"
+    else
+      echo "stopped"
+    fi
+    ;;
+  enable-autostart)
+    sudo systemctl set-default graphical.target
+    sudo systemctl enable phosh.service
+    ;;
+  disable-autostart)
+    sudo systemctl set-default multi-user.target
+    sudo systemctl disable phosh.service
+    ;;
+  *) usage ;;
+esac

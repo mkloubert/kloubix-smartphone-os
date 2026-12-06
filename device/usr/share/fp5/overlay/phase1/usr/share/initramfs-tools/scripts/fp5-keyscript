@@ -1,0 +1,99 @@
+#!/bin/sh
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# crypttab keyscript for the root device (runs in the initramfs).
+# It asks for the passphrase in two ways at the same time:
+#  1. unl0kr on the phone screen,
+#  2. Debian's askpass, which also reads /lib/cryptsetup/passfifo. Debian's
+#     cryptroot-unlock writes to this FIFO, so "./fp5 unlock" works over SSH.
+# The first answer wins. The passphrase goes to stdout (to cryptsetup).
+# It is never put into argv, the environment or a file.
+# FP5_ASKPASS, FP5_PASSFIFO, FP5_UNL0KR, FP5_PROCFB and FP5_FB_WAIT exist only
+# for the tests.
+{ set +x; } 2> /dev/null
+
+ASKPASS="${FP5_ASKPASS:-/lib/cryptsetup/askpass}"
+PASSFIFO="${FP5_PASSFIFO:-/lib/cryptsetup/passfifo}"
+UNL0KR="${FP5_UNL0KR:-unl0kr}"
+PROCFB="${FP5_PROCFB:-/proc/fb}"
+FB_WAIT="${FP5_FB_WAIT:-30}"
+
+if [ -z "${CRYPTTAB_SOURCE:-}" ] || [ -z "${CRYPTTAB_NAME:-}" ]; then
+  echo "This is a crypttab keyscript. Do not run it directly." >&2
+  exit 1
+fi
+
+# unl0kr writes into a private FIFO (a pipe, nothing is stored on disk).
+ui_fifo="${PASSFIFO%/*}/.fp5-unl0kr.$$"
+rm -f "$ui_fifo"
+mkfifo -m 600 "$ui_fifo" || exit 1
+
+# A background job gets /dev/null as stdin. unl0kr keeps the keyscript's real
+# stdin (the console) through fd 3, like in Debian's unl0kr-keyscript.
+# On the FP5, unl0kr must start after the display driver msm: msm replaces the
+# boot framebuffer, and a unl0kr started before draws into a framebuffer that
+# is no longer shown (black screen, seen on the device). So wait up to
+# FB_WAIT seconds for msm in /proc/fb, then start unl0kr anyway. This runs in
+# the background, so askpass (unlock over SSH) does not wait. exec keeps the
+# PID, so the kill below also stops unl0kr.
+exec 3<&0
+(
+  n=0
+  while ! grep -q msm "$PROCFB" 2> /dev/null && [ "$n" -lt "$FB_WAIT" ]; do
+    n=$((n + 1))
+    sleep 1
+  done
+  exec "$UNL0KR"
+) <&3 > "$ui_fifo" 2> /dev/null &
+ui_pid=$!
+exec 3<&-
+
+# Forward a non-empty unl0kr answer to askpass. An empty answer (for example
+# unl0kr failed) is dropped: it would count as a failed try. If unl0kr and
+# cryptroot-unlock answer at the same moment, askpass may get both joined:
+# that is one failed try, and cryptroot asks again.
+(
+  pass="$(cat "$ui_fifo")"
+  [ -n "$pass" ] || exit 0
+  n=0
+  while [ ! -p "$PASSFIFO" ]; do
+    n=$((n + 1))
+    [ "$n" -le 30 ] || exit 0
+    sleep 1
+  done
+  [ -p "$PASSFIFO" ] || exit 0
+  printf '%s' "$pass" > "$PASSFIFO"
+) < /dev/null > /dev/null &
+fwd_pid=$!
+
+"$ASKPASS" "Please unlock disk $CRYPTTAB_NAME: "
+rc=$?
+
+# Close stdout at once: cryptsetup reads the passphrase until end of file.
+# Do not wait for the children: on the phone, busybox ash's wait did not
+# return for an exited unl0kr, and cryptsetup waited forever. Exited children
+# are reaped by init later.
+exec > /dev/null
+kill "$ui_pid" "$fwd_pid" 2> /dev/null
+rm -f "$ui_fifo"
+# If askpass removed its FIFO just before the forwarder wrote, the write made a
+# regular file with the passphrase. Remove it: it would also block the next
+# askpass (mkfifo fails) and cryptroot-unlock.
+if [ -e "$PASSFIFO" ] && [ ! -p "$PASSFIFO" ]; then
+  rm -f "$PASSFIFO"
+fi
+exit "$rc"

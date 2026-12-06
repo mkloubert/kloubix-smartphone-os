@@ -1,0 +1,42 @@
+#!/bin/sh
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# initramfs post-update hook: writes a new initramfs into the boot partition.
+# update-initramfs runs it after each new initramfs with the arguments
+# <kernel version> <initramfs file>. Mobian's zz-qcom-bootimg rebuilds the
+# boot image from the current boot partition (the kernel command line is
+# kept) and writes it. Mobian runs it only after kernel installs, so without
+# this hook an initramfs from other package updates (cryptsetup, dropbear,
+# unl0kr) would never reach the phone's boot partition.
+# zz-qcom-bootimg itself skips older kernels and systems without
+# mobile.model= in /proc/cmdline (for example the image build).
+# A failure only prints a warning: it must not stop apt or unattended-upgrades.
+# FP5_ZZ_BOOTIMG exists only for the tests.
+
+ZZ="${FP5_ZZ_BOOTIMG:-/etc/kernel/postinst.d/zz-qcom-bootimg}"
+version="${1:-}"
+[ -n "$version" ] || exit 0
+
+if [ ! -x "$ZZ" ]; then
+  echo "fp5-bootimg: $ZZ not found. The boot partition was not updated."
+  exit 0
+fi
+if ! "$ZZ" "$version"; then
+  echo "WARNING: fp5-bootimg: could not write the new initramfs to the boot partition." >&2
+  echo "WARNING: Run by hand: sudo $ZZ $version" >&2
+fi
+exit 0

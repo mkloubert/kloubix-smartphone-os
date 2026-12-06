@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# fp5-phase <1|2|3> [--with-sdk] [--root DIR] [--no-apt]
+# For each phase k = 1..N it runs: apt-get install (list k), copy the overlay
+# to DIR, run the hook. Then it writes N to DIR/etc/fp5-phase.
+# If DIR is not /, apt-get runs as "chroot DIR apt-get ...".
+# Directory of lists, overlays and hooks: ${FP5_SHARE:-DIR/usr/share/fp5}.
+set -euo pipefail
+
+usage() {
+  echo "Usage: fp5-phase <1|2|3> [--with-sdk] [--root DIR] [--no-apt]" >&2
+  exit 2
+}
+
+phase="" with_sdk=0 root=/ no_apt=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --with-sdk) with_sdk=1 ;;
+    --no-apt) no_apt=1 ;;
+    --root) [ $# -ge 2 ] || usage; root="$2"; shift ;;
+    1|2|3) [ -z "$phase" ] || usage; phase="$1" ;;
+    *) usage ;;
+  esac
+  shift
+done
+[ -n "$phase" ] || usage
+if [ "$with_sdk" = 1 ] && [ "$phase" != 3 ]; then
+  echo "fp5-phase: --with-sdk is only allowed with phase 3." >&2
+  exit 2
+fi
+
+root="${root%/}"
+[ -n "$root" ] || root=/
+share="${FP5_SHARE:-${root%/}/usr/share/fp5}"
+
+# List without comments and empty lines, one package per line.
+read_list() {
+  sed 's/#.*//' "$1" | tr -s ' \t' '\n\n' | sed '/^$/d'
+}
+
+apt_install() {
+  local pkgs=()
+  local list
+  for list in "$@"; do
+    [ -f "$list" ] || { echo "fp5-phase: list is missing: $list" >&2; exit 1; }
+    while IFS= read -r p; do pkgs+=("$p"); done < <(read_list "$list")
+  done
+  [ "${#pkgs[@]}" -gt 0 ] || return 0
+  if [ "$root" = / ]; then
+    apt-get install -y --no-install-recommends "${pkgs[@]}"
+  else
+    chroot "$root" apt-get install -y --no-install-recommends "${pkgs[@]}"
+  fi
+}
+
+export FP5_ROOT="$root"
+[ "$with_sdk" = 1 ] && export FP5_WITH_SDK=1
+
+for k in $(seq 1 "$phase"); do
+  if [ "$no_apt" = 0 ]; then
+    lists=("$share/packages/phase$k.list")
+    if [ "$k" = 3 ] && [ "$with_sdk" = 1 ]; then
+      lists+=("$share/packages/phase3-sdk.list")
+    fi
+    apt_install "${lists[@]}"
+    # Optional late list: separate apt run, after the main list is configured.
+    if [ -f "$share/packages/phase$k-late.list" ]; then
+      apt_install "$share/packages/phase$k-late.list"
+    fi
+  fi
+  if [ -d "$share/overlay/phase$k" ]; then
+    cp -a "$share/overlay/phase$k/." "${root:-/}/"
+  fi
+  if [ -f "$share/hooks/phase$k.sh" ]; then
+    bash "$share/hooks/phase$k.sh" "$root"
+  fi
+done
+
+mkdir -p "$root/etc"
+echo "$phase" > "$root/etc/fp5-phase"

@@ -1,0 +1,37 @@
+#!/bin/sh
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# fp5-usb-free-udc: frees the USB device controller for a configfs gadget.
+# The Mobian kernel has the legacy g_ether gadget built in (CONFIG_USB_ETH=y).
+# It binds the controller first and offers RNDIS, which macOS cannot use.
+# This unbinds g_ether, so mobile-usb-gadget can make its ECM gadget, which
+# macOS supports. Runs before mobile-usb-gadget.service (drop-in
+# fp5-free-udc.conf). Does nothing if g_ether is not bound.
+# FP5_SYSBUS exists only for the tests.
+
+SYSBUS="${FP5_SYSBUS:-/sys/bus}"
+d="$SYSBUS/gadget/drivers/g_ether"
+[ -d "$d" ] || exit 0
+for dev in "$d"/gadget*; do
+  [ -e "$dev" ] || continue
+  if echo "${dev##*/}" > "$d/unbind"; then
+    echo "fp5-usb-free-udc: unbound g_ether from ${dev##*/}."
+  else
+    echo "fp5-usb-free-udc: cannot unbind g_ether from ${dev##*/}." >&2
+  fi
+done
+exit 0

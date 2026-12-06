@@ -1,0 +1,51 @@
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+systemd  # init system
+systemd-sysv  # provides /sbin/init
+systemd-resolved  # DNS resolver
+systemd-timesyncd  # time sync
+udev  # device management
+dbus  # system bus
+libpam-systemd  # login sessions (logind)
+sudo  # admin tasks without a root login
+locales  # language settings
+console-setup  # console font and keyboard
+kbd  # console tools (chvt)
+less  # Pager
+nano  # text editor
+bash-completion  # shell convenience
+ca-certificates  # TLS certificates
+curl  # downloads
+iproute2  # network tools (ip)
+iputils-ping  # ping
+network-manager  # Wi-Fi and USB network
+dnsmasq-base  # DHCP/DNS for the NetworkManager "shared" USB connection (usb0)
+wpasupplicant  # Wi-Fi authentication
+wireless-regdb  # Wi-Fi regulatory database
+iw  # Wi-Fi diagnosis
+rfkill  # switch radios on and off
+openssh-server  # SSH access
+nftables  # firewall
+unattended-upgrades  # automatic security updates
+apparmor  # mandatory access control
+cryptsetup  # LUKS unlock
+cryptsetup-initramfs  # LUKS in the initramfs
+initramfs-tools  # initramfs builder
+e2fsprogs  # ext4 tools (growfs)
+zstd  # initramfs compression
+mobian-archive-keyring  # signing keys of the Mobian archive
+sc7280-support  # kernel and firmware for the Fairphone 5 (SC7280)

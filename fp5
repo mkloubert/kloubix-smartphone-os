@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# fp5: Mac CLI that replaces Android on the Fairphone 5 with a
+# minimal, encrypted Debian.
+
+FP5_ROOT="$(cd "$(dirname "$0")" && pwd -P)"
+cd "$FP5_ROOT" || exit 1
+
+for f in "$FP5_ROOT"/lib/*.sh; do
+  # shellcheck disable=SC1090
+  . "$f"
+done
+
+usage() {
+  cat <<'USAGE'
+Usage: ./fp5 <command>
+
+Commands:
+  help             show this help
+  doctor           check requirements (Docker, fastboot, free space)
+  build            build the encrypted Debian image
+                   (--phase <1|2|3> [--wifi-ssid <ssid>] [--rebuild-builder])
+  flash            write the image to the phone with fastboot
+                   (<prefix> | --boot-only <boot.img>)
+  unlock           unlock the encrypted phone over SSH on the USB network
+                   (while it waits for the passphrase; [--shell] for a debug shell)
+  ssh              connect to the phone over the USB network
+  flutter-deploy   build a Flutter app for arm64 and put it on the phone
+                   (<project-dir> [--no-run])
+  vnc              show the phone screen on the Mac over an SSH tunnel
+                   ([--no-open]; stop with Ctrl-C)
+                   No VNC password is used: only the tunnel can reach it.
+                   If macOS Screen Sharing refuses this, use RealVNC Viewer or TigerVNC.
+                   Phosh must support wlr screencopy and virtual input (current phoc does).
+  restore-android  show how to restore Android
+  test             run the tests (--integration <name> for integration tests)
+USAGE
+}
+
+# run_integration <rootfs|image|flutter_smoke|build>: runs tests/integration/test_<name>.sh
+# in the privileged builder container (repo mounted read-only at /fp5).
+run_integration() {
+  local name="${1:-}" image=fp5-builder:latest
+  case "$name" in
+    rootfs | image | flutter_smoke | build) ;;
+    *)
+      echo "Usage: ./fp5 test --integration <rootfs|image|flutter_smoke|build>" >&2
+      exit 2
+      ;;
+  esac
+  require_cmd docker "Install and start Docker Desktop."
+  if [ "$name" = flutter_smoke ]; then
+    image=fp5-flutter:latest
+    ensure_flutter_image "$(_config_flutter_channel)"
+  else
+    ensure_image fp5-builder:latest Dockerfile
+  fi
+  exec docker run --rm --privileged --platform linux/arm64 -v "$FP5_ROOT":/fp5:ro \
+    "$image" bash "/fp5/tests/integration/test_$name.sh"
+}
+
+# _config_flutter_channel: FP5_FLUTTER_CHANNEL from the config file if it
+# exists (no other checks), else "stable".
+_config_flutter_channel() (
+  conf="${FP5_CONFIG:-./fp5.conf}"
+  # shellcheck disable=SC1090
+  if [ -f "$conf" ]; then . "$conf" > /dev/null 2>&1; fi
+  echo "${FP5_FLUTTER_CHANNEL:-stable}"
+)
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+
+case "$cmd" in
+  help | -h | --help) usage ;;
+  test)
+    if [ "${1:-}" = "--integration" ]; then
+      run_integration "${2:-}"
+    fi
+    exec bash tests/run.sh
+    ;;
+  build) cmd_build "$@" ;;
+  doctor) cmd_doctor ;;
+  flash) cmd_flash "$@" ;;
+  ssh) cmd_ssh "$@" ;;
+  unlock) cmd_unlock "$@" ;;
+  restore-android) cmd_restore_android ;;
+  flutter-deploy) cmd_flutter_deploy "$@" ;;
+  vnc) cmd_vnc "$@" ;;
+  *)
+    echo "Unknown command: $cmd" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

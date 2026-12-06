@@ -1,0 +1,38 @@
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Copy to ./fp5.conf (cp config/fp5.conf.example fp5.conf) and edit.
+
+# Required: user name on the phone (gets UID 1000)
+FP5_USER=
+
+# Required: public SSH key, the .pub file (must exist, "~" is allowed; a private key is refused)
+FP5_SSH_PUBKEY_FILE=~/.ssh/id_ed25519.pub
+
+FP5_HOSTNAME=fp5
+# Kernel: 6.12 (default), 6.18 or 7.3
+FP5_KERNEL=6.12
+FP5_IMAGE_SIZE=6G
+FP5_LOCALE=de_DE.UTF-8
+FP5_TIMEZONE=Europe/Berlin
+FP5_KEYMAP=de
+# Folder for images, logs and the known_hosts file of the phone
+FP5_OUT=./out
+FP5_FLUTTER_CHANNEL=stable
+# Address of the phone on the USB network
+FP5_HOST=10.66.0.1
+# Local port for the VNC tunnel (./fp5 vnc). Not 5900: macOS Screen Sharing may use it.
+FP5_VNC_LOCAL_PORT=5901

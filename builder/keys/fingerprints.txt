@@ -1,0 +1,33 @@
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Pinned primary-key fingerprints of https://repo.mobian.org/mobian.gpg.
+# Format: one fingerprint per line, optional flag "required".
+# verify_keyring (builder/lib/keyring.sh) accepts the keyring only if every
+# primary key in it is listed here and every "required" key is present.
+# State of the keyring on 2026-12-06 (5 primary keys). The archive key signs
+# the trixie and staging InRelease files (subkey 970B1DD5FF63506F...).
+
+# Mobian Project (archive key), expires 2027-05-04
+D569936C7E32F193CBAAEC48393F924A855FB27D required
+# Mobian Staging Archive
+320660101B990C009FC0DC5AACB9BCCBED53C8BC
+# Mobian Trixie Archive
+A9E5C008F6E2A182F9FDBC57042C56DF12C66510
+# Mobian Forky Archive
+345212185A1E21A64A624A6E2414BCCEAF9DDEED
+# Mobian Images
+F5940FD450BFF6235677CA00A63E3AA2DD935DC0

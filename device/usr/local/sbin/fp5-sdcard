@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# fp5-sdcard status [--root DIR]
+# fp5-sdcard encrypt [--device /dev/mmcblkN] [--root DIR]
+# Encrypts the SD card with LUKS2. It unlocks by itself at boot with a key
+# file. A backup passphrase is the way back if the key file is lost.
+# --root is for tests only. It moves the file paths under DIR.
+set -euo pipefail
+
+usage() {
+  echo "Usage: fp5-sdcard status|encrypt [--device /dev/mmcblkN] [--root DIR]" >&2
+  exit 2
+}
+
+die() {
+  echo "Error: $*" >&2
+  exit 1
+}
+
+cmd="" root=/ device=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --root) [ $# -ge 2 ] || usage; root="$2"; shift ;;
+    --device) [ $# -ge 2 ] || usage; device="$2"; shift ;;
+    status|encrypt) [ -z "$cmd" ] || usage; cmd="$1" ;;
+    *) usage ;;
+  esac
+  shift
+done
+[ -n "$cmd" ] || usage
+{ [ -z "$device" ] || [ "$cmd" = encrypt ]; } || usage
+
+root="${root%/}"
+keydir="$root/etc/cryptsetup-keys.d"
+keyfile="$keydir/sdcard.key"
+crypttab="$root/etc/crypttab"
+fstab="$root/etc/fstab"
+mountpoint="/media/sdcard"
+
+if [ "$cmd" = encrypt ] && [ -z "$root" ] && [ "$(id -u)" != 0 ]; then
+  echo "Please run with sudo." >&2
+  exit 1
+fi
+
+# Prints the names (mmcblkN) of all SD cards.
+list_cards() {
+  local d n
+  for d in "$root"/sys/block/mmcblk*; do
+    [ -e "$d" ] || continue
+    n="${d##*/}"
+    [[ "$n" =~ ^mmcblk[0-9]+$ ]] || continue
+    [ "$(cat "$d/device/type" 2>/dev/null || true)" = SD ] || continue
+    echo "$n"
+  done
+}
+
+# Sets $device (a /dev/mmcblkN path) or fails with a message.
+pick_device() {
+  local cards n
+  if [ -n "$device" ]; then
+    [[ "$device" =~ ^/dev/mmcblk[0-9]+$ ]] || die "$device is not an SD card (only /dev/mmcblkN is allowed)."
+    [ -e "$root/sys/block/${device#/dev/}" ] || die "no SD card: $device does not exist."
+    [ "$(cat "$root/sys/block/${device#/dev/}/device/type" 2>/dev/null || true)" = SD ] || die "$device is not an SD card."
+    return 0
+  fi
+  cards="$(list_cards)"
+  [ -n "$cards" ] || die "no SD card found."
+  n="$(printf '%s\n' "$cards" | wc -l | tr -d ' ')"
+  [ "$n" = 1 ] || die "more than one SD card found. Use --device /dev/mmcblkN."
+  device="/dev/$cards"
+}
+
+is_in_use() {
+  [ -e "$root/dev/mapper/sdcard" ] && return 0
+  grep -Eq "^${device}(p?[0-9]+)? " "$root/proc/mounts" 2>/dev/null && return 0
+  local n="${device#/dev/}" h
+  for h in "$root/sys/block/$n/holders" "$root/sys/block/$n/$n"p*/holders; do
+    [ -d "$h" ] || continue
+    [ -z "$(ls -A "$h" 2>/dev/null)" ] || return 0
+  done
+  return 1
+}
+
+size_gb() {
+  local sectors
+  sectors="$(cat "$root/sys/block/${device#/dev/}/size" 2>/dev/null || echo 0)"
+  echo "$((sectors * 512 / 1000000000)) GB"
+}
+
+do_status() {
+  local dev n type
+  n="$(list_cards | head -n 1)"
+  if [ -z "$n" ]; then
+    echo "no SD card"
+    return 0
+  fi
+  dev="/dev/$n"
+  echo "SD card: $dev"
+  type="$(lsblk -no FSTYPE "$dev" 2>/dev/null | head -n 1 || true)"
+  case "$type" in
+    "") echo "Encrypted: unknown" ;;
+    crypto_LUKS) echo "Encrypted: yes" ;;
+    *) echo "Encrypted: no" ;;
+  esac
+  if grep -qs '^sdcard[[:space:]]' "$crypttab"; then
+    echo "Auto-unlock: yes"
+  else
+    echo "Auto-unlock: no"
+  fi
+  if grep -qs " $mountpoint " "$root/proc/mounts"; then
+    echo "Mounted at $mountpoint: yes"
+  else
+    echo "Mounted at $mountpoint: no"
+  fi
+}
+
+# Reads the backup passphrase twice into $pass.
+read_passphrase() {
+  { set +x; } 2>/dev/null
+  local again
+  printf 'Backup passphrase (at least 8 characters): ' >&2
+  read -rs pass || die "no passphrase given."
+  echo >&2
+  [ "${#pass}" -ge 8 ] || die "the backup passphrase must have at least 8 characters."
+  printf 'Repeat the backup passphrase: ' >&2
+  read -rs again || die "no passphrase given."
+  echo >&2
+  [ "$pass" = "$again" ] || die "the passphrases are not the same."
+}
+
+# Rewrites a file without the lines matching a grep pattern.
+drop_lines() {
+  local file="$1" pattern="$2"
+  [ -f "$file" ] || return 0
+  grep -v -e "$pattern" "$file" > "$file.new" || [ $? -eq 1 ] || {
+    rm -f "$file.new"
+    die "cannot read $file"
+  }
+  cat "$file.new" > "$file"
+  rm -f "$file.new"
+}
+
+unfinished=0 opened=0
+on_exit() {
+  local rc=$?
+  if [ "$rc" != 0 ] && [ "$unfinished" = 1 ]; then
+    [ "$opened" = 1 ] && cryptsetup close sdcard < /dev/null > /dev/null 2>&1
+    echo "The SD card is in an unfinished state. Run 'cryptsetup close sdcard' if needed, then run fp5-sdcard encrypt again." >&2
+  fi
+  return 0
+}
+
+do_encrypt() {
+  local answer pass uuid
+  trap on_exit EXIT
+  pick_device
+  is_in_use && die "$device or /dev/mapper/sdcard is in use (mounted or open). Unmount it first."
+
+  echo "SD card: $device ($(size_gb))"
+  echo "ALL DATA ON THE SD CARD WILL BE ERASED."
+  printf 'Type ERASE to go on: ' >&2
+  read -r answer || answer=""
+  [ "$answer" = ERASE ] || die "cancelled. Nothing was changed."
+
+  echo "The backup passphrase is the only way back to your data if the phone"
+  echo "is flashed again, because the key file is stored on the phone."
+  read_passphrase
+
+  unfinished=1
+  wipefs -a "$device" < /dev/null
+  { set +x; } 2>/dev/null
+  printf '%s' "$pass" | cryptsetup luksFormat --batch-mode --type luks2 \
+    --cipher aes-xts-plain64 --key-size 512 --hash sha512 --pbkdf argon2id \
+    --key-file=- "$device"
+
+  mkdir -p "$keydir"
+  chmod 0700 "$keydir"
+  rm -f "$keyfile"
+  (umask 077; head -c 64 /dev/urandom > "$keyfile")
+  chmod 0400 "$keyfile"
+  { set +x; } 2>/dev/null
+  printf '%s' "$pass" | cryptsetup luksAddKey --key-file=- "$device" "$keyfile"
+  pass=""
+
+  cryptsetup open --key-file "$keyfile" "$device" sdcard < /dev/null
+  opened=1
+  mkfs.ext4 -L sdcard /dev/mapper/sdcard < /dev/null
+
+  uuid="$(cryptsetup luksUUID "$device" < /dev/null)"
+  mkdir -p "$root/etc"
+  drop_lines "$crypttab" '^sdcard[[:space:]]'
+  drop_lines "$fstab" '^/dev/mapper/sdcard[[:space:]]'
+  echo "sdcard UUID=$uuid /etc/cryptsetup-keys.d/sdcard.key luks,nofail" >> "$crypttab"
+  echo "/dev/mapper/sdcard $mountpoint ext4 defaults,noatime,nofail,x-systemd.device-timeout=10s 0 2" >> "$fstab"
+
+  mkdir -p "$root$mountpoint"
+  systemctl daemon-reload < /dev/null || true
+  opened=0
+  mount "$mountpoint" < /dev/null
+  chown 1000:1000 "$root$mountpoint"
+  unfinished=0
+
+  echo "Done. The SD card $device is encrypted (LUKS2) and mounted at $mountpoint."
+  echo "LUKS UUID: $uuid"
+  echo "It unlocks by itself with the key file $keyfile."
+  echo "Keep the backup passphrase safe. The card can only be read on Linux."
+}
+
+case "$cmd" in
+  status) do_status ;;
+  encrypt) do_encrypt ;;
+esac
