@@ -526,3 +526,17 @@ test_keyscript_starts_unl0kr_without_msm_after_timeout() {
   out="$(sh "$KS")" || _fail "keyscript failed"
   assert_eq "ui-pass" "$out"
 }
+
+# From kernel 6.18 on, USB, the USB gadget, Type-C and touch are modules
+# (6.12 has them built in). Without them in the initramfs there was no touch
+# and no USB unlock (device, 2026-12-06).
+test_initramfs_usb_touch_modules() {
+  local f=device/usr/share/fp5/overlay/phase1/usr/share/initramfs-tools/modules.d/fp5-usb-touch m
+  [ -f "$f" ] || _fail "$f is missing"
+  assert_contains "$(cat "$f")" "GNU Affero General Public License"
+  for m in configfs libcomposite u_ether usb_f_ecm dwc3 dwc3-qcom phy-qcom-qmp-combo \
+    phy-qcom-snps-femto-v2 pmic_glink pmic_glink_altmode ucsi_glink ptn36502 fsa4480 gpi \
+    spi-geni-qcom goodix_berlin_spi; do
+    grep -qx "$m" "$f" || _fail "$f has no line '$m'"
+  done
+}

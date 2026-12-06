@@ -36,7 +36,7 @@ bootimg_cmdline() {
 }
 
 # newest_kernel <rootdir>: the newest installed kernel version in the rootfs.
-# A staging kernel (6.18, 7.3) is installed next to 6.12 and wins here.
+# install_kernel installs exactly one kernel, so this is that kernel.
 newest_kernel() {
   local v
   v="$(chroot "$1" sh -c 'linux-version list | linux-version sort | tail -1')" \

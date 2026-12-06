@@ -28,7 +28,7 @@ export FP5_LOCALE="${FP5_LOCALE:-de_DE.UTF-8}"
 export FP5_TIMEZONE="${FP5_TIMEZONE:-Europe/Berlin}"
 export FP5_KEYMAP="${FP5_KEYMAP:-de}"
 export FP5_HOSTNAME="${FP5_HOSTNAME:-fp5}"
-FP5_KERNEL="${FP5_KERNEL:-6.12}"
+FP5_KERNEL="${FP5_KERNEL:-6.18}"
 
 TEST_USER=tester
 TEST_PASSWORD=test-password-123
@@ -80,8 +80,17 @@ assert_eq "700 1000" "$(stat -c '%a %u' "$home/.ssh")" ".ssh"
 
 hostkeys="$(ls "$R"/etc/ssh/ssh_host_* 2> /dev/null)" || true
 assert_eq "" "$hostkeys" "SSH host keys"
-assert_eq "debian.sources
-mobian.sources" "$(ls "$R/etc/apt/sources.list.d")" "sources.list.d"
+# Kernels other than 6.12 come from Mobian staging (pinned to 100).
+if [ "$FP5_KERNEL" = 6.12 ]; then
+  want_sources="debian.sources
+mobian.sources"
+else
+  want_sources="debian.sources
+mobian-staging.sources
+mobian.sources"
+  assert_contains "$(cat "$R/etc/apt/preferences.d/mobian-staging")" "Pin-Priority: 100"
+fi
+assert_eq "$want_sources" "$(ls "$R/etc/apt/sources.list.d")" "sources.list.d"
 # mobian.sources is the unchanged conffile of mobian-archive-keyring.
 assert_eq "" "$(chroot "$R" dpkg --verify mobian-archive-keyring 2>&1)" "dpkg --verify mobian-archive-keyring"
 [ -L "$R/etc/systemd/system/multi-user.target.wants/fp5-firstboot.service" ] \
@@ -94,6 +103,14 @@ fi
 kpkg="$(kernel_package "$FP5_KERNEL")"
 assert_contains "$(chroot "$R" dpkg-query -W -f='${Status}' "$kpkg" 2> /dev/null)" "install ok installed"
 assert_contains "$(chroot "$R" dpkg-query -W -f='${Status}' unl0kr 2> /dev/null)" "install ok installed"
+# Option B: no sc7280-support and no second kernel (6.12 would take over boot
+# on its next update).
+for p in sc7280-support linux-image-6.12-sc7280; do
+  [ "$kpkg" = "$p" ] && continue
+  if chroot "$R" dpkg-query -W -f='${Status}' "$p" 2> /dev/null | grep -q 'install ok installed'; then
+    _fail "$p must not be installed"
+  fi
+done
 # NetworkManager "shared" mode on usb0 needs dnsmasq (DHCP/DNS for the Mac).
 chroot "$R" dpkg-query -W dnsmasq-base > /dev/null 2>&1 || _fail "dnsmasq-base is not installed"
 assert_contains "$(chroot "$R" dpkg-query -W -f='${Status}' dnsmasq-base 2> /dev/null)" "install ok installed"

@@ -65,7 +65,11 @@ test_pkg_list_csv_real_phase1() {
   local csv
   csv="$(pkg_list_csv device/usr/share/fp5/packages/phase1.list)"
   assert_contains "$csv" "systemd,"
-  assert_contains "$csv" ",sc7280-support"
+  # Option B (spec 2026-12-06-kernel-6-18): no sc7280-support, it pulls a
+  # kernel of its own. The kernel comes only from FP5_KERNEL (install_kernel).
+  assert_contains "$csv" ",qcom-support-common"
+  assert_not_contains "$csv" "sc7280-support"
+  assert_not_contains "$csv" "linux-image"
   assert_not_contains "$csv" " "
   assert_not_contains "$csv" "#"
 }
@@ -76,6 +80,55 @@ test_kernel_package() {
   assert_eq "linux-image-7.3-sc7280" "$(kernel_package 7.3)"
   assert_status 1 kernel_package 5.10
   assert_contains "$OUT" "6.12, 6.18, 7.3"
+}
+
+# _kernel_stubs <installed kernel packages...>: chroot_run logs its args;
+# chroot (dpkg-query) prints one status line per given package.
+_kernel_stubs() {
+  local p out=""
+  chroot_run() { echo "chroot_run $*" >> "$STUB_LOG"; }
+  for p in "$@"; do out="${out}install ok installed $p
+"; done
+  printf '%s' "$out" > "$T/dpkg.out"
+  cat > "$T/bin/chroot" <<STUB
+#!/bin/sh
+echo "chroot \$*" >> "$STUB_LOG"
+cat "$T/dpkg.out"
+STUB
+  chmod +x "$T/bin/chroot"
+}
+
+test_install_kernel_staging() {
+  _load
+  _kernel_stubs linux-image-6.18-sc7280
+  assert_status 0 install_kernel "$R" 6.18
+  assert_contains "$(cat "$R/etc/apt/sources.list.d/mobian-staging.sources")" "Suites: staging"
+  assert_contains "$(cat "$R/etc/apt/preferences.d/mobian-staging")" "Pin-Priority: 100"
+  assert_contains "$(cat "$STUB_LOG")" "chroot_run $R apt-get update"
+  assert_contains "$(cat "$STUB_LOG")" "chroot_run $R apt-get install -y --no-install-recommends linux-image-6.18-sc7280"
+}
+
+test_install_kernel_6_12_without_staging() {
+  _load
+  _kernel_stubs linux-image-6.12-sc7280
+  assert_status 0 install_kernel "$R" 6.12
+  [ ! -e "$R/etc/apt/sources.list.d/mobian-staging.sources" ] || _fail "staging source written for 6.12"
+  assert_contains "$(cat "$STUB_LOG")" "apt-get install -y --no-install-recommends linux-image-6.12-sc7280"
+}
+
+# A second sc7280 kernel would write itself into boot on its next update.
+test_install_kernel_only_one_kernel() {
+  _load
+  _kernel_stubs linux-image-6.12-sc7280 linux-image-6.18-sc7280
+  assert_status 1 install_kernel "$R" 6.18
+  assert_contains "$OUT" "exactly one"
+}
+
+test_install_kernel_missing() {
+  _load
+  _kernel_stubs
+  assert_status 1 install_kernel "$R" 6.18
+  assert_contains "$OUT" "linux-image-6.18-sc7280"
 }
 
 test_staging_sources_content() {

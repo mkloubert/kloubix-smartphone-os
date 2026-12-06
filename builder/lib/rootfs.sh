@@ -292,9 +292,31 @@ install_late_list() {
     || fp5_die "cannot install $pkgs."
 }
 
+# install_kernel <rootdir> <kernel>: installs the one FP5 kernel package for
+# <kernel> (6.12 from trixie; 6.18 and 7.3 from Mobian staging, pinned to 100,
+# so staging gives only the kernel). It fails when not exactly one
+# linux-image-*-sc7280 is installed: a second kernel would write itself into
+# the boot partition on its next update (zz-qcom-bootimg).
+install_kernel() {
+  local root="$1" kernel="$2" kpkg n
+  kpkg="$(kernel_package "$kernel")" || return 1
+  if [ "$kernel" != 6.12 ]; then
+    staging_sources_content | _write_file "$root/etc/apt/sources.list.d/mobian-staging.sources" 644
+    staging_preferences_content | _write_file "$root/etc/apt/preferences.d/mobian-staging" 644
+  fi
+  chroot_run "$root" apt-get update || fp5_die "apt-get update failed."
+  chroot_run "$root" apt-get install -y --no-install-recommends "$kpkg" \
+    || fp5_die "cannot install $kpkg."
+  chroot "$root" dpkg-query -W -f='${Status} ${Package}\n' 'linux-image-*-sc7280' 2> /dev/null \
+    | grep -q "^install ok installed $kpkg\$" || fp5_die "$kpkg is not installed."
+  n="$(chroot "$root" dpkg-query -W -f='${Status} ${Package}\n' 'linux-image-*-sc7280' 2> /dev/null \
+    | grep -c '^install ok installed ')"
+  [ "$n" = 1 ] || fp5_die "expected exactly one linux-image-*-sc7280 ($kpkg), found $n."
+}
+
 # build_rootfs <rootdir> <phase> <kernel>
-# Debian trixie arm64 with phase1.list via mmdebstrap, device/ tree, optional
-# staging kernel, phase 1 overlay + hook (no apt), locale/time zone/keymap/
+# Debian trixie arm64 with phase1.list via mmdebstrap, device/ tree, phase 1
+# overlay + hook (no apt), the kernel (install_kernel), locale/time zone/keymap/
 # hostname. Phases >= 2 are applied later by apply_phase (needs the user).
 # The <phase> argument is only validated here. Phase 1 is always built, and
 # phases >= 2 run later through apply_phase.
@@ -343,15 +365,9 @@ build_rootfs() (
 
   chroot_run "$root" /usr/local/sbin/fp5-phase 1 --no-apt || fp5_die "fp5-phase 1 failed."
 
-  if [ "$kernel" != 6.12 ]; then
-    staging_sources_content | _write_file "$root/etc/apt/sources.list.d/mobian-staging.sources" 644
-    staging_preferences_content | _write_file "$root/etc/apt/preferences.d/mobian-staging" 644
-    chroot_run "$root" apt-get update || fp5_die "apt-get update failed."
-    chroot_run "$root" apt-get install -y --no-install-recommends "$kpkg" \
-      || fp5_die "cannot install $kpkg."
-  fi
-  chroot "$root" dpkg-query -W -f='${Status}\n' "$kpkg" | grep -q 'install ok installed' \
-    || fp5_die "$kpkg is not installed."
+  # After the phase 1 overlay: its kernel hook fp5-dtb-usb and the
+  # initramfs files are in place when the kernel postinst runs.
+  install_kernel "$root" "$kernel"
 
   write_system_config "$root"
   chroot_run "$root" locale-gen || fp5_die "locale-gen failed."

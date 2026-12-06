@@ -29,7 +29,7 @@ export FP5_LOCALE="${FP5_LOCALE:-de_DE.UTF-8}"
 export FP5_TIMEZONE="${FP5_TIMEZONE:-Europe/Berlin}"
 export FP5_KEYMAP="${FP5_KEYMAP:-de}"
 export FP5_HOSTNAME="${FP5_HOSTNAME:-fp5}"
-FP5_KERNEL="${FP5_KERNEL:-6.12}"
+FP5_KERNEL="${FP5_KERNEL:-6.18}"
 SIZE="${FP5_IMAGE_SIZE:-4G}"
 
 PASSPHRASE=test-passphrase-123
@@ -121,10 +121,15 @@ list="$(lsinitramfs "$initrd")" || _fail "lsinitramfs failed"
 assert_contains "$list" "unl0kr"
 assert_contains "$list" "sbin/cryptsetup"
 # dm-crypt is a module in the initrd, or built into the kernel.
-if ! printf '%s\n' "$list" | grep -q 'dm-crypt\.ko'; then
-  grep -qx 'CONFIG_DM_CRYPT=y' "$M/boot/config-$KVER" 2> /dev/null \
-    || _fail "dm-crypt is neither in the initrd nor built into kernel $KVER"
-fi
+# No "printf | grep -q" here: with pipefail, grep -q stops reading early and
+# printf gets SIGPIPE on a long list (6.18 has 700+ modules in the initrd).
+case "$list" in
+  *dm-crypt.ko*) ;;
+  *)
+    grep -qx 'CONFIG_DM_CRYPT=y' "$M/boot/config-$KVER" 2> /dev/null \
+      || _fail "dm-crypt is neither in the initrd nor built into kernel $KVER"
+    ;;
+esac
 # cryptsetup >= 2 writes cryptroot/crypttab (no conf/conf.d/cryptroot any more).
 assert_contains "$list" "cryptroot/crypttab"
 assert_contains "$list" "fp5-keyscript"
@@ -139,6 +144,11 @@ assert_contains "$list" "udhcpd"
 # unl0kr needs the real display driver: msm and the FP5 panel driver.
 assert_contains "$list" "panel-raydium-rm692e5.ko"
 assert_contains "$list" "drm/msm/msm.ko"
+# Kernel >= 6.18: USB, gadget and touch are modules (fp5-usb-touch).
+assert_contains "$list" "goodix_berlin_spi.ko"
+assert_contains "$list" "dwc3-qcom.ko"
+assert_contains "$list" "libcomposite.ko"
+assert_contains "$list" "usb_f_ecm.ko"
 unmkinitramfs "$initrd" "$T/initrd" || _fail "unmkinitramfs failed"
 tab="$(find "$T/initrd" -path '*/cryptroot/crypttab' -exec cat {} +)"
 # dropbear: the test key with the no-forwarding options, port 2222.
@@ -166,6 +176,21 @@ grep -q '^w /sys/class/graphics/fbcon/cursor_blink ' "$M/etc/tmpfiles.d/fp5-fbco
   || _fail "fbcon cursor blink tmpfiles entry missing"
 printf '%s\n' "$tab" | grep -Eq "^root[[:space:]]+UUID=$uuid[[:space:]]" \
   || _fail "initramfs crypttab has no entry for root with UUID $uuid: $tab"
+
+# Exactly one FP5 kernel, the one from FP5_KERNEL (a second one would write
+# itself into boot on its next update).
+kernels="$(chroot "$M" dpkg-query -W -f='${Status} ${Package}\n' 'linux-image-*-sc7280' 2> /dev/null \
+  | grep '^install ok installed ' | awk '{print $4}')"
+assert_eq "linux-image-$FP5_KERNEL-sc7280" "$kernels" "installed sc7280 kernels"
+# USB device mode on kernel 6.18 needs dr_mode "peripheral" (fp5-dtb-usb).
+[ -x "$M/etc/kernel/postinst.d/fp5-dtb-usb" ] || _fail "kernel hook fp5-dtb-usb missing"
+[ -f "$M/usr/share/initramfs-tools/modules.d/fp5-usb-touch" ] || _fail "module list fp5-usb-touch missing"
+# 6.12 has the old DTB layout and works with "otg" (fp5-dtb-usb leaves it).
+if [ "$FP5_KERNEL" != 6.12 ]; then
+  assert_eq "peripheral" \
+    "$(chroot "$M" fdtget -t s "/usr/lib/linux-image-$KVER/qcom/qcm6490-fairphone-fp5.dtb" /soc@0/usb@a600000 dr_mode)" \
+    "dr_mode in the FP5 DTB"
+fi
 
 # The boot.img ramdisk is the initrd from the image.
 cmp -s "$T/unpacked/ramdisk" "$initrd" || _fail "boot.img ramdisk differs from $initrd"

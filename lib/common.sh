@@ -146,7 +146,7 @@ load_config() {
 
   : "${FP5_HOSTNAME:=fp5}"
   : "${FP5_SSH_PUBKEY_FILE:=~/.ssh/id_ed25519.pub}"
-  : "${FP5_KERNEL:=6.12}"
+  : "${FP5_KERNEL:=6.18}"
   : "${FP5_IMAGE_SIZE:=6G}"
   : "${FP5_LOCALE:=de_DE.UTF-8}"
   : "${FP5_TIMEZONE:=Europe/Berlin}"

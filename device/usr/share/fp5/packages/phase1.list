@@ -34,6 +34,7 @@ iproute2  # network tools (ip)
 iputils-ping  # ping
 network-manager  # Wi-Fi and USB network
 dnsmasq-base  # DHCP/DNS for the NetworkManager "shared" USB connection (usb0)
+device-tree-compiler  # fdtget/fdtput for fp5-dtb-usb (USB device mode with kernel 6.18)
 wpasupplicant  # Wi-Fi authentication
 wireless-regdb  # Wi-Fi regulatory database
 iw  # Wi-Fi diagnosis
@@ -48,4 +49,6 @@ initramfs-tools  # initramfs builder
 e2fsprogs  # ext4 tools (growfs)
 zstd  # initramfs compression
 mobian-archive-keyring  # signing keys of the Mobian archive
-sc7280-support  # kernel and firmware for the Fairphone 5 (SC7280)
+qcom-support-common  # firmware tools (droid-juicer), rmtfs, pd-mapper, USB networking for Qualcomm phones.
+# The kernel is not in this list: install_kernel adds exactly one, from FP5_KERNEL.
+# sc7280-support is not used: it pulls its own kernel (trixie: 6.12).

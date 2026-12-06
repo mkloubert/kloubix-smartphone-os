@@ -38,7 +38,7 @@ mkdir -p "$O" "$T/tmp"
 echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTestsOnly test@fp5" > "$O/.pubkey"
 
 export FP5_BUILD_OUT="$O" TMPDIR="$T/tmp" FP5_PHASE=1 FP5_USER=tester FP5_WIFI_SSID=
-export FP5_KERNEL="${FP5_KERNEL:-6.12}" FP5_HOSTNAME="${FP5_HOSTNAME:-fp5}"
+export FP5_KERNEL="${FP5_KERNEL:-6.18}" FP5_HOSTNAME="${FP5_HOSTNAME:-fp5}"
 export FP5_LOCALE="${FP5_LOCALE:-de_DE.UTF-8}" FP5_TIMEZONE="${FP5_TIMEZONE:-Europe/Berlin}"
 export FP5_KEYMAP="${FP5_KEYMAP:-de}" FP5_IMAGE_SIZE="${FP5_IMAGE_SIZE:-4G}"
 

@@ -108,3 +108,22 @@ test_dsp_ucsi_wait_has_a_limit() {
   assert_status 0 sh "$DSP"
   assert_contains "$OUT" "ucsi is not ready"
 }
+
+# Kernel 6.18 names the ADSP remoteproc "adsp" (6.12: "3700000.remoteproc").
+test_dsp_starts_adsp_by_new_name() {
+  export FP5_SYSCLASS="$T/class" FP5_UCSI_WAIT=0
+  _fake_rproc 0 modem running
+  _fake_rproc 1 adsp offline
+  assert_status 0 sh "$DSP"
+  assert_eq "start" "$(cat "$T/class/remoteproc/remoteproc1/state")"
+  assert_eq "running" "$(cat "$T/class/remoteproc/remoteproc0/state")"
+  assert_contains "$OUT" "fp5-dsp-start: started adsp"
+}
+
+test_dsp_leaves_running_adsp_new_name() {
+  export FP5_SYSCLASS="$T/class"
+  _fake_rproc 1 adsp running
+  assert_status 0 sh "$DSP"
+  assert_eq "running" "$(cat "$T/class/remoteproc/remoteproc1/state")"
+  assert_contains "$OUT" "adsp is already running"
+}

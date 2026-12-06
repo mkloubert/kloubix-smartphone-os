@@ -91,7 +91,7 @@ Main settings (defaults in `config/fp5.conf.example`):
 - `FP5_USER`: user name on the phone (required).
 - `FP5_SSH_PUBKEY_FILE`: your public SSH key (default `~/.ssh/id_ed25519.pub`).
 - `FP5_HOSTNAME`: host name of the phone (default `fp5`).
-- `FP5_KERNEL`: 6.12 (default), 6.18 or 7.3.
+- `FP5_KERNEL`: 6.18 (default, from Mobian staging), 6.12 or 7.3 (7.3 is not tested). With 6.12 the screen is very slow: every frame waits for a display timeout (measured on the device). Only this one kernel is installed.
 - `FP5_IMAGE_SIZE` (default `6G`) and `FP5_OUT` (default `./out`).
 - `FP5_LOCALE` (default `de_DE.UTF-8`), `FP5_TIMEZONE` (default `Europe/Berlin`) and `FP5_KEYMAP` (default `de`). Change them if you are not in Germany.
 - `FP5_FLUTTER_CHANNEL`: Flutter channel (default `stable`).
@@ -242,7 +242,7 @@ Remote screen from the Mac:
 
 Input on the phone:
 
-- On the console, `buffyboard` is not in Debian/Mobian trixie (checked on 2026-12-06). Use SSH over USB, or a USB-C or Bluetooth keyboard.
+- On the console, `buffyboard` is not in Debian/Mobian trixie (checked on 2026-12-06). Use SSH over USB, or a Bluetooth keyboard. A USB keyboard on the phone's USB-C port does not work: the port only works as a USB device (see section 8, "Kernel 6.18 and USB").
 - In the desktop, Phosh has an on-screen keyboard.
 - If the screen scale is wrong, find the output name. Install `wlr-randr` with `sudo apt install wlr-randr`, or look in the phoc log (`journalctl -b -u phosh`). If the name is not `DSI-1`, change `phoc.ini`.
 
@@ -273,6 +273,62 @@ sudo apt update && sudo apt full-upgrade
 
 A kernel update rewrites the boot partition through the Mobian hook. You see the log line `I: writing boot image`.
 
+Kernel 6.18 and USB:
+
+- With kernel 6.18 the USB controller only works as a USB device if the device tree says `dr_mode = "peripheral"`. The FP5 device tree says `otg`. Then the Mac sees nothing over USB.
+- `/usr/local/sbin/fp5-dtb-usb` changes this value in `/usr/lib/linux-image-<version>/qcom/qcm6490-fairphone-fp5.dtb`. The kernel hook `/etc/kernel/postinst.d/fp5-dtb-usb` runs it after each kernel update, before the boot partition is written. You see the line `fp5-dtb-usb: set dr_mode to peripheral`.
+- `sudo dpkg --verify` reports this DTB file as changed. This is expected.
+- The cost: the USB-C port cannot be a USB host. A USB keyboard or USB stick on the phone does not work. Bluetooth keyboards work.
+- Kernel 6.18 also has USB, touch and USB-C drivers as modules. The list `/usr/share/initramfs-tools/modules.d/fp5-usb-touch` puts them into the initramfs. Without it there is no touch and no USB at the unlock screen.
+
+Move a phone from kernel 6.12 to 6.18 (no new image needed):
+
+1. Copy the new `device/` files to the phone. The phone only has the files of its own image. On the Mac, in the repo folder:
+
+```sh
+COPYFILE_DISABLE=1 tar -C device -czf - usr | ./fp5 ssh 'cat > /tmp/fp5-device.tgz'
+```
+
+2. On the phone (`./fp5 ssh`), unpack them and apply the same phase again (new package list, module list, kernel hook):
+
+```sh
+sudo tar -C / --no-same-owner --no-overwrite-dir -xzf /tmp/fp5-device.tgz && rm /tmp/fp5-device.tgz
+sudo fp5-phase "$(cat /etc/fp5-phase)"
+ls -l /etc/kernel/postinst.d/fp5-dtb-usb /usr/share/initramfs-tools/modules.d/fp5-usb-touch
+```
+
+tar may print `Ignoring unknown extended header keyword` lines (extended attributes from macOS or Docker). They are harmless.
+
+Both files must exist. If not, stop here: the new kernel would boot without touch and USB.
+
+3. Install kernel 6.18 (still on the phone):
+
+```sh
+printf 'Types: deb\nURIs: https://repo.mobian.org/\nSuites: staging\nComponents: main non-free-firmware\nSigned-By: /usr/share/keyrings/mobian-archive-keyring.gpg\n' \
+  | sudo tee /etc/apt/sources.list.d/mobian-staging.sources > /dev/null
+printf 'Package: *\nPin: release n=staging\nPin-Priority: 100\n' | sudo tee /etc/apt/preferences.d/mobian-staging > /dev/null
+sudo apt update
+sudo apt install --no-install-recommends linux-image-6.18-sc7280
+```
+
+4. Check the boot partition. It must have 6.18 and `peripheral`:
+
+```sh
+cd /tmp && rm -rf bi && sudo unpack_bootimg --boot_img /dev/disk/by-partlabel/boot_a --out bi > /dev/null
+sudo sh -c 'zcat -f bi/kernel | grep -a -o -m1 "Linux version [^ ]*"'
+sudo fdtget -t s bi/dtb /soc@0/usb@a600000 dr_mode
+```
+
+5. Restart and unlock with `./fp5 unlock` (this tests USB). Check `uname -r` shows `6.18-sc7280`.
+
+6. Only then remove 6.12 (not while it is the running kernel). A later 6.12 update would write 6.12 into the boot partition again:
+
+```sh
+sudo apt purge sc7280-support linux-image-6.12-sc7280
+```
+
+If the phone does not start after step 5, unlock on the screen or flash the boot image of your build (`./fp5 flash --boot-only <prefix>.boot.img`). 6.12 is still installed at that point.
+
 Rescue:
 
 - Fastboot mode (power + volume down) is always available.
@@ -283,7 +339,7 @@ Rescue:
 ```
 
 - The `.boot.img` for `--boot-only` must come from the same build as the flashed rootfs. Its initramfs knows the LUKS UUID of that build. A boot image of another build cannot open the encrypted data.
-- After kernel updates on the phone, this boot image may be older than the kernel modules on the phone. Then some drivers (for example Wi-Fi) may not load. Use it only to start the phone. Then reinstall the kernel package (for example `sudo apt install --reinstall linux-image-6.12-sc7280`), so the Mobian hook writes a matching boot partition (not yet tested on the device).
+- After kernel updates on the phone, this boot image may be older than the kernel modules on the phone. Then some drivers (for example Wi-Fi) may not load. Use it only to start the phone. Then reinstall the kernel package (for example `sudo apt install --reinstall linux-image-6.18-sc7280`), so the Mobian hook writes a matching boot partition (not yet tested on the device).
 - `./fp5 flash` writes the boot partition of the active slot only. If the phone does not boot, flash again with `./fp5 flash --boot-only <prefix>.boot.img` or the full `./fp5 flash <prefix>`. Do not switch slots: the other slot has Android's boot image, which cannot open the encrypted data.
 - WARNING: Never lock the bootloader (`fastboot flashing lock`) while Linux is installed.
 

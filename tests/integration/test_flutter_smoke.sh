@@ -29,7 +29,7 @@ export FP5_LOCALE="${FP5_LOCALE:-de_DE.UTF-8}"
 export FP5_TIMEZONE="${FP5_TIMEZONE:-Europe/Berlin}"
 export FP5_KEYMAP="${FP5_KEYMAP:-de}"
 export FP5_HOSTNAME="${FP5_HOSTNAME:-fp5}"
-FP5_KERNEL="${FP5_KERNEL:-6.12}"
+FP5_KERNEL="${FP5_KERNEL:-6.18}"
 
 [ "$(id -u)" = 0 ] || { echo "ERROR: must run as root in the fp5-flutter container." >&2; exit 1; }
 command -v flutter > /dev/null 2>&1 || { echo "ERROR: flutter is missing. Run this in the fp5-flutter image." >&2; exit 1; }

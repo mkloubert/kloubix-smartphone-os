@@ -15,20 +15,23 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-# fp5-dsp-start: starts the audio DSP (ADSP, remoteproc 3700000.remoteproc)
-# of the FP5. The ADSP runs the battery and USB-C management (pmic_glink)
-# and audio. Its firmware stays out of the initramfs (hook
-# fp5-no-dsp-firmware), because with it USB did not work in the initramfs.
-# So the kernel does not start the ADSP by itself; this script does it in the
-# running system, after pd-mapper. Started by fp5-dsp-start.service.
+# fp5-dsp-start: starts the audio DSP (ADSP) of the FP5. The ADSP runs the
+# battery and USB-C management (pmic_glink) and audio. Its remoteproc name is
+# "3700000.remoteproc" with kernel 6.12 and "adsp" with kernel 6.18.
+# Its firmware stays out of the initramfs (hook fp5-no-dsp-firmware), because
+# with it USB did not work in the initramfs. With kernel 6.12 the kernel then
+# does not start the ADSP by itself; this script does it in the running
+# system, after pd-mapper. Started by fp5-dsp-start.service. With kernel 6.18
+# the remoteproc driver is a module and starts the ADSP itself (device,
+# 2026-12-06); then this script only reports it.
 # The ADSP also takes over USB-C. It must be ready before mobile-usb-gadget
 # enables the USB gadget: when it started right after the gadget, the Mac saw
-# no USB device (device, 2026-12-06). So after the start this script waits up
-# to UCSI_WAIT seconds for the USB-C driver (ucsi power supply).
+# no USB device (device, 2026-12-06, kernel 6.12). So after the start this
+# script waits up to UCSI_WAIT seconds for the USB-C driver (ucsi power supply).
 # FP5_SYSCLASS and FP5_UCSI_WAIT exist only for the tests.
 
 SYSCLASS="${FP5_SYSCLASS:-/sys/class}"
-ADSP="3700000.remoteproc"
+ADSP_NAMES="3700000.remoteproc adsp"
 UCSI_WAIT="${FP5_UCSI_WAIT:-10}"
 
 wait_for_ucsi() {
@@ -48,7 +51,8 @@ wait_for_ucsi() {
 
 for r in "$SYSCLASS"/remoteproc/remoteproc*; do
   [ -f "$r/name" ] || continue
-  [ "$(cat "$r/name")" = "$ADSP" ] || continue
+  ADSP="$(cat "$r/name")"
+  case " $ADSP_NAMES " in *" $ADSP "*) ;; *) continue ;; esac
   if [ "$(cat "$r/state")" = "running" ]; then
     echo "fp5-dsp-start: $ADSP is already running."
   elif echo start > "$r/state"; then
@@ -59,5 +63,5 @@ for r in "$SYSCLASS"/remoteproc/remoteproc*; do
   fi
   exit 0
 done
-echo "fp5-dsp-start: $ADSP not found."
+echo "fp5-dsp-start: ADSP not found (names: $ADSP_NAMES)."
 exit 0

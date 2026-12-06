@@ -52,3 +52,8 @@ for unit in bluetooth.service ModemManager.service systemd-firstboot.service; do
     systemctl --root="$dir" mask "$unit"
   fi
 done
+
+# Kernel 6.18 needs dr_mode "peripheral" in the FP5 device tree for USB
+# (see fp5-dtb-usb). Fix the installed kernels now; later kernel updates run
+# it through /etc/kernel/postinst.d/fp5-dtb-usb. It never fails.
+FP5_DTB_ROOT="${dir%/}" sh "$dir/usr/local/sbin/fp5-dtb-usb" || true

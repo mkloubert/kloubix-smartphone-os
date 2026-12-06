@@ -4,8 +4,10 @@ Instructions for Claude sessions working on this repository. Read this file full
 Rules marked **MUST** / **NEVER** are strict. Everything else is guidance and may be extended (see "Extending this file").
 
 **Status: work in progress.** Unit tests pass. On the Mac, the integration tests `rootfs`, `image`, `build`
-(phase 1) and `flutter_smoke` (phase-3 rootfs, no SDK) passed on 2026-12-06 (logs in `out/*.log`). Phase 1 is
-built, flashed and accepted on the FP5 (2026-12-06). Phases 2 and 3 are not tested on the device yet.
+(phase 1) and `flutter_smoke` (phase-3 rootfs, no SDK) passed on 2026-12-06 (logs in `out/*.log`); `rootfs` and
+`image` passed again with kernel 6.18 the same day. Phase 1 is
+built, flashed and accepted on the FP5 (2026-12-06). Phase 2 runs on the device (installed with `fp5-phase 2`;
+browser, terminal and on-screen keyboard work, smooth only with kernel 6.18). Phase 3 is not tested on the device yet.
 See "Open items / WIP".
 
 ---
@@ -144,10 +146,35 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
   source (`mobian_sources_content`); its copy `0001mobian.sources` is removed once the package file exists. Mobian's
   `non-free-firmware` has only firmware for other phones (bes2600, librem5, ov5640, pinephonepro; checked on the device).
   Integration `rootfs` passed on 2026-12-06 with no "configured multiple times" warning and a clean `dpkg --verify`.
-- **Kernel:** `sc7280-support` → `linux-image-6.12-sc7280` (default `FP5_KERNEL=6.12`); 6.18 / 7.3 from Mobian
-  `staging` (pin priority 100); a staging kernel is installed next to 6.12 and the newest kernel goes into
-  boot.img. `qcom-support-common` brings droid-juicer, qcom-phone-utils, rmtfs, mobile-usb-networking (from Mobian
-  package metadata, 2026-12-06).
+- **Kernel:** exactly one FP5 kernel from `FP5_KERNEL` (default `6.18` = `linux-image-6.18-sc7280` from Mobian
+  `staging`, pin priority 100, so staging gives only the kernel; `6.12` from trixie; `7.3` allowed but not tested).
+  `install_kernel` (`builder/lib/rootfs.sh`) installs it after the phase 1 overlay and fails unless exactly one
+  `linux-image-*-sc7280` is installed (a second kernel would write itself into `boot` on its next update).
+  `phase1.list` has `qcom-support-common` (droid-juicer, qcom-phone-utils, rmtfs, mobile-usb-networking) instead of
+  `sc7280-support`, which pulls its own kernel (trixie 0.3.3: 6.12; staging 0.3.5: 6.18). Spec:
+  `docs/superpowers/specs/2026-12-06-kernel-6-18-design.md`.
+- **Why 6.18 (device, 2026-12-06):** with 6.12 the command-mode panel never got its frames done in time: msm logged
+  `kickoff timeout` / `wait for commit done returned -110/-22` / `frame done timeout`, and Phosh managed 16 frames in
+  20 s of swiping (DPU IRQ counters in `/sys/kernel/debug/dri/*/debug/core_irq`). With 6.18.67: 1209 frames in 20 s,
+  0 kickoff timeouts, no GPU zap error. The TE pin (gpio80 `mdp_vsync`) was fine on both. The FP5 display is upstream
+  only since 6.16 (commit c365a026155c).
+- **Kernel 6.18 needs two fixes (both found and confirmed on the device, 2026-12-06):**
+  1. USB, gadget, Type-C and touch are modules (6.12: built in). `overlay/phase1/usr/share/initramfs-tools/modules.d/
+     fp5-usb-touch` puts them into the initramfs; without it the unl0kr keyboard shows but touch and USB do not work
+     (seen with 7.3 and 6.18). Touch driver: `goodix_berlin_spi` (`goodix,gt9897`).
+  2. 6.18 uses the flattened `dwc3-qcom` glue (DT node `usb@a600000`); its probe sets the VBUS override only for
+     `dr_mode = "peripheral"` (6.12's glue did it for every mode but host; read in both sources). The FP5 DTB has
+     `otg`, so the UDC stayed `not attached`. `/usr/local/sbin/fp5-dtb-usb` sets `peripheral` with `fdtput` in
+     `/usr/lib/linux-image-<v>/qcom/qcm6490-fairphone-fp5.dtb` (the file `zz-qcom-bootimg` uses); kernel hook
+     `overlay/phase1/etc/kernel/postinst.d/fp5-dtb-usb` runs it before `initramfs-tools` / `zz-qcom-bootimg`, the
+     phase 1 hook runs it too. 6.12 has the old layout (`usb@a6f8800/usb@a600000`, `otg`, works): left unchanged. Then `./fp5 unlock` and `./fp5 ssh` over USB work. Cost: no USB host mode (no USB
+     keyboard on the phone). `dpkg --verify` reports the DTB as changed.
+  With 6.18 the ADSP remoteproc is called `adsp` and starts by itself (module loads in the running system);
+  `fp5-dsp-start` knows both names.
+- **Console (device, 2026-12-06):** the blinking fbcon cursor made msm draw frames all the time (49 kickoff timeouts in
+  30 s on 6.12, 0 with blink off). Overlay `etc/tmpfiles.d/fp5-fbcon.conf` turns the blink off at boot, and
+  `etc/sysctl.d/90-fp5-console.conf` (`kernel.printk = 3 4 1 3`) keeps kernel errors off the console (journal only).
+  The console text is upside down (panel mounted rotated); not fixed.
 - **unl0kr** is installed in a separate, later apt step (`phase1-late.list`): otherwise the kernel postinst runs
   update-initramfs before unl0kr's conffile is configured and fails.
 - **boot.img:** mkbootimg `--header_version 2 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --second_offset 0x0
@@ -240,7 +267,7 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
 - **Flutter:** apps are built in `fp5-flutter` (arm64 Linux container) with `flutter build linux --release`; bundle
   `build/linux/arm64/release/bundle/`; deployed to `~/apps/<name>/` with rsync (needs phase 3 on the phone).
 - **Not available:** buffyboard is not in Debian/Mobian trixie (checked 2026-12-06): console input = SSH over USB or
-  a USB-C/Bluetooth keyboard. postmarketOS was renamed Nura (nura.eco) — not used here.
+  a Bluetooth keyboard (USB host mode is off, see kernel 6.18). postmarketOS was renamed Nura (nura.eco) — not used here.
 - **Fairphone unlock:** unlock code (IMEI 1 + serial) is typed on the phone when switching on "OEM unlocking";
   then `fastboot flashing unlock`. Official article: https://support.fairphone.com/hc/en-us/articles/10492476238865
 
@@ -259,7 +286,6 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
 
 ## 8. Open items / WIP (update this list)
 
-- [ ] Display: msm logs `kickoff timeout` on each frame (command-mode panel); check if Phosh is slow because of it.
 - [ ] On-device acceptance checklist in `docs/guide.md`: P1 passed on 2026-12-06 (user report: SSH key-only and no root,
       units, growfs 94G, battery, firewall, Wi-Fi + apt, `fp5-ssh-wlan` on/off, unlock on screen and over SSH with a
       wrong passphrase refused). Unlock time not written down yet. P2, P3, VNC and kernel update not run yet.
@@ -273,25 +299,18 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
       relative `FP5_CONFIG` is resolved against the repo root (undocumented); username regex locale; colon in repo path breaks `docker -v`;
       `fp5-sdcard` leaves foreign `/media/sdcard` fstab lines; builder images are not pinned to a digest.
 - [ ] LUKS `--sector-size 4096` (faster on 4K UFS) not set yet; needs a new image integration run.
-- [ ] Untested: full phase-2 image build, staging kernel 6.18, on-screen keyboard package with
-      `--no-install-recommends`.
-- [ ] Display errors on 6.12: on the text console msm prints `kickoff timeout`, `wait for commit done returned
-      -110/-22`, `intf1 ctl start interrupt wait failed`, `frame done timeout` all the time (205 kickoff timeouts in one
-      boot). The bootloader passes `msm_drm.dsi_display0=qcom,mdss_dsi_rm692e5_boe_amoled_cmd` (command-mode panel).
-      Probably the panel's "frame done" (TE) signal never arrives. The console text is also upside down (panel mounted
-      rotated). Overlay `etc/sysctl.d/90-fp5-console.conf` (`kernel.printk = 3 4 1 3`) keeps them off the console
-      (journal only; value applied on the device, 2026-12-06). The blinking console cursor caused the frames:
-      with `/sys/class/graphics/fbcon/cursor_blink` = 0 the count fell from 49 to 0 in 30 s (device, 2026-12-06);
-      overlay `etc/tmpfiles.d/fp5-fbcon.conf` sets it at boot (after reboot: blink 0, 78 kickoff timeouts in the boot instead of 205). Root cause still open. Staging kernel 7.3.7-1 (device, 2026-12-06, installed by hand next to 6.12): `boot_a` was rebuilt with
-      7.3 and its initramfs had msm, panel, dropbear and no DSP firmware, but in the initramfs touch did not work
-      (keyboard shown, no input) and the Mac saw no USB device, so the phone could not be unlocked. Do not use 7.3.
-      Cause (Mobian package configs compared, 2026-12-06): from 6.18 on, USB (dwc3, dwc3-qcom, PHYs, configfs,
-      libcomposite, usb_f_ecm), Type-C (pmic_glink, ptn36502, fsa4480) and touch (goodix_berlin_spi for `goodix,gt9897`,
-      spi-geni-qcom, gpi) are modules; 6.12 has them built in. With these modules listed in
-      `/usr/share/initramfs-tools/modules.d/fp5-usb-touch` (by hand on the device), staging kernel 6.18.67-1 booted:
-      unl0kr keyboard and touch work, system `running`, all remoteprocs running, battery read, Wi-Fi connected, no zap
-      error. Phosh is smooth: in 20 s of swiping 1209 frames done (about 60/s), 1360 TE interrupts, 0 kickoff timeouts in
-      the whole boot (6.12: 16 frames in 20 s). Not yet in the project; USB unlock and USB network on 6.18 not yet checked.
+- [ ] Kernel 6.18 in the project (2026-12-06): unit tests pass; integration `rootfs` and `image` with 6.18 passed
+      (`image` log shows `fp5-dtb-usb: set dr_mode to peripheral`). Not run yet: `build`/`flutter_smoke` with 6.18
+      and a new image on the device. The running phone was moved to 6.18 (device files copied, `fp5-phase` again,
+      6.12 and `sc7280-support` purged, 2026-12-06). Kernel 7.3: not tested with the fixes.
+- [ ] USB stops working on 6.18 some minutes after boot (device, 2026-12-06, seen in two boots): `dmesg` shows
+      `dwc3-qcom a600000.usb: remote wakeup not configured`, then the UDC stays in `default`, link state `Suspend`,
+      `usb0` DOWN; replugging and another Mac port do not help. Not runtime PM (`power/control` is `on`). Rebinding
+      `a600000.usb` on `/sys/bus/platform/drivers/dwc3-qcom` and writing `a600000.usb` to the gadget `UDC` brings it
+      back. Cause not found yet (guess: the Mac suspends the bus and the gadget cannot wake it). UCSI `PPM init failed`
+      happens too, but also in a boot where USB worked.
+- [ ] Untested: full phase-2 image build, on-screen keyboard package with `--no-install-recommends`
+      (on the device `phosh-osk-stub` came as a dependency of `phosh-core`, 2026-12-06).
 - [ ] Low-risk items from the final review: a `%` in the FP5_OUT path breaks ssh `UserKnownHostsFile`; the rsync
       `-e` string relies on rsync honouring quotes (Samba rsync and current Apple openrsync do); the known_hosts entry
       is removed only after `fastboot reboot` succeeds; consider masking unused modem/audio units (qcom-modem-setup,

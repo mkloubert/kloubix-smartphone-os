@@ -1,0 +1,29 @@
+#!/bin/sh
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Kernel hook: run-parts calls it as "<version> <image-path>" after each
+# kernel install or update. It fixes the USB dr_mode in the new kernel's
+# FP5 device tree before initramfs-tools and zz-qcom-bootimg write the boot
+# partition (this name sorts before both). See /usr/local/sbin/fp5-dtb-usb.
+# FP5_DTB_USB exists only for the tests.
+# The kernel postinst stops at the first failing hook, so never fail here.
+S="${FP5_DTB_USB:-/usr/local/sbin/fp5-dtb-usb}"
+if [ ! -x "$S" ]; then
+  echo "fp5-dtb-usb: WARNING: $S not found. The USB fix was not applied." >&2
+  exit 0
+fi
+exec "$S" "$1"
