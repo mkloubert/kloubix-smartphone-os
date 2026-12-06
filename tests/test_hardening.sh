@@ -184,6 +184,30 @@ test_initramfs_modules_for_fp5_display() {
 
 # droid-juicer failed on the first boot with "No such file or directory" and
 # worked when started by hand (2026-12-06). systemd tries it again.
+# msm prints errors (KERN_ERR) on every frame of the command-mode panel. They
+# flood the text console and make it unreadable (device, 2026-12-06). Keep them
+# in the journal, but show only critical messages on the console.
+test_console_loglevel_sysctl() {
+  local f=device/usr/share/fp5/overlay/phase1/etc/sysctl.d/90-fp5-console.conf
+  [ -f "$f" ] || _fail "$f is missing"
+  local c
+  c="$(cat "$f")"
+  assert_contains "$c" "GNU Affero General Public License"
+  assert_contains "$c" "kernel.printk = 3 4 1 3"
+}
+
+# The blinking console cursor makes msm draw a new frame again and again, and
+# each frame logs "kickoff timeout". With the blink off: 49 -> 0 in 30 s
+# (device, 2026-12-06).
+test_fbcon_cursor_blink_off() {
+  local f=device/usr/share/fp5/overlay/phase1/etc/tmpfiles.d/fp5-fbcon.conf
+  [ -f "$f" ] || _fail "$f is missing"
+  local c
+  c="$(cat "$f")"
+  assert_contains "$c" "GNU Affero General Public License"
+  assert_contains "$c" "w /sys/class/graphics/fbcon/cursor_blink - - - - 0"
+}
+
 test_droid_juicer_retry_dropin() {
   local f=device/usr/share/fp5/overlay/phase1/etc/systemd/system/droid-juicer.service.d/fp5-retry.conf
   [ -f "$f" ] || _fail "$f is missing"

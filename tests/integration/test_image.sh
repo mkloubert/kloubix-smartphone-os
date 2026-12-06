@@ -160,6 +160,10 @@ assert_not_contains "$list" "qcm6490/fairphone5"
   || _fail "fp5-dsp-start.service is not enabled"
 [ -f "$M/etc/systemd/system/fp5-dsp-start.service" ] || _fail "fp5-dsp-start.service missing"
 [ -f "$M/etc/systemd/system/droid-juicer.service.d/fp5-retry.conf" ] || _fail "droid-juicer retry drop-in missing"
+grep -q '^kernel.printk = 3 4 1 3' "$M/etc/sysctl.d/90-fp5-console.conf" 2> /dev/null \
+  || _fail "console log level sysctl missing"
+grep -q '^w /sys/class/graphics/fbcon/cursor_blink ' "$M/etc/tmpfiles.d/fp5-fbcon.conf" 2> /dev/null \
+  || _fail "fbcon cursor blink tmpfiles entry missing"
 printf '%s\n' "$tab" | grep -Eq "^root[[:space:]]+UUID=$uuid[[:space:]]" \
   || _fail "initramfs crypttab has no entry for root with UUID $uuid: $tab"
 

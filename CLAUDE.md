@@ -273,8 +273,25 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
       relative `FP5_CONFIG` is resolved against the repo root (undocumented); username regex locale; colon in repo path breaks `docker -v`;
       `fp5-sdcard` leaves foreign `/media/sdcard` fstab lines; builder images are not pinned to a digest.
 - [ ] LUKS `--sector-size 4096` (faster on 4K UFS) not set yet; needs a new image integration run.
-- [ ] Untested: full phase-2 image build, staging kernels 6.18/7.3, on-screen keyboard package with
+- [ ] Untested: full phase-2 image build, staging kernel 6.18, on-screen keyboard package with
       `--no-install-recommends`.
+- [ ] Display errors on 6.12: on the text console msm prints `kickoff timeout`, `wait for commit done returned
+      -110/-22`, `intf1 ctl start interrupt wait failed`, `frame done timeout` all the time (205 kickoff timeouts in one
+      boot). The bootloader passes `msm_drm.dsi_display0=qcom,mdss_dsi_rm692e5_boe_amoled_cmd` (command-mode panel).
+      Probably the panel's "frame done" (TE) signal never arrives. The console text is also upside down (panel mounted
+      rotated). Overlay `etc/sysctl.d/90-fp5-console.conf` (`kernel.printk = 3 4 1 3`) keeps them off the console
+      (journal only; value applied on the device, 2026-12-06). The blinking console cursor caused the frames:
+      with `/sys/class/graphics/fbcon/cursor_blink` = 0 the count fell from 49 to 0 in 30 s (device, 2026-12-06);
+      overlay `etc/tmpfiles.d/fp5-fbcon.conf` sets it at boot (after reboot: blink 0, 78 kickoff timeouts in the boot instead of 205). Root cause still open. Staging kernel 7.3.7-1 (device, 2026-12-06, installed by hand next to 6.12): `boot_a` was rebuilt with
+      7.3 and its initramfs had msm, panel, dropbear and no DSP firmware, but in the initramfs touch did not work
+      (keyboard shown, no input) and the Mac saw no USB device, so the phone could not be unlocked. Do not use 7.3.
+      Cause (Mobian package configs compared, 2026-12-06): from 6.18 on, USB (dwc3, dwc3-qcom, PHYs, configfs,
+      libcomposite, usb_f_ecm), Type-C (pmic_glink, ptn36502, fsa4480) and touch (goodix_berlin_spi for `goodix,gt9897`,
+      spi-geni-qcom, gpi) are modules; 6.12 has them built in. With these modules listed in
+      `/usr/share/initramfs-tools/modules.d/fp5-usb-touch` (by hand on the device), staging kernel 6.18.67-1 booted:
+      unl0kr keyboard and touch work, system `running`, all remoteprocs running, battery read, Wi-Fi connected, no zap
+      error. Phosh is smooth: in 20 s of swiping 1209 frames done (about 60/s), 1360 TE interrupts, 0 kickoff timeouts in
+      the whole boot (6.12: 16 frames in 20 s). Not yet in the project; USB unlock and USB network on 6.18 not yet checked.
 - [ ] Low-risk items from the final review: a `%` in the FP5_OUT path breaks ssh `UserKnownHostsFile`; the rsync
       `-e` string relies on rsync honouring quotes (Samba rsync and current Apple openrsync do); the known_hosts entry
       is removed only after `fastboot reboot` succeeds; consider masking unused modem/audio units (qcom-modem-setup,
