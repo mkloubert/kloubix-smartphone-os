@@ -95,7 +95,7 @@ Main settings (defaults in `config/fp5.conf.example`):
 - `FP5_IMAGE_SIZE` (default `6G`) and `FP5_OUT` (default `./out`).
 - `FP5_LOCALE` (default `de_DE.UTF-8`), `FP5_TIMEZONE` (default `Europe/Berlin`) and `FP5_KEYMAP` (default `de`). Change them if you are not in Germany.
 - `FP5_FLUTTER_CHANNEL`: Flutter channel (default `stable`).
-- `FP5_HOST`: address of the phone on the USB network (default `10.66.0.1`).
+- `FP5_HOST`: address of the phone on the USB network (default `10.66.0.1`). `FP5_HOST` in the environment wins over `fp5.conf`. Example for Wi-Fi (needs `fp5-ssh-wlan on` on the phone): `FP5_HOST=192.168.1.16 ./fp5 flutter-deploy examples/fp5_demo`. `./fp5 unlock` still needs USB.
 - `FP5_VNC_LOCAL_PORT`: local port for the VNC tunnel (default `5901`).
 
 2. Check your Mac:
@@ -256,6 +256,7 @@ You need phase 3 on the phone (it installs rsync).
 ```
 
 - The app is built for arm64 in Docker and copied to the phone. It shows up in Phosh. There is no autostart.
+- A demo and test app is in `examples/fp5_demo` (frames per second, multi-touch, on-screen keyboard, GPU info). See its `README.md` for the one-time `flutter create` step.
 - Put a file `fp5-deps.txt` in your project. It lists Debian packages the app needs. One package per line. Lines that start with `#` are comments. Names with an architecture like `pkg:arm64` are not supported.
 - The pub cache is in the Docker volume `fp5-pub-cache`. To free space:
 

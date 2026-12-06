@@ -20,9 +20,15 @@
 # _own_files: lists own text files. Skips fixtures, .keep files and binary files.
 _own_files() {
   local f
-  { echo fp5; find lib tests device builder config -type f; echo .gitignore; } \
+  { echo fp5; find lib tests device builder config examples -type f; echo .gitignore; } \
     | while IFS= read -r f; do
       case "$f" in *.fixture | */.keep) continue ;; esac
+      # Files that flutter makes in the demo app (ignored by its .gitignore).
+      case "$f" in
+        examples/*/linux/* | examples/*/build/* | examples/*/.dart_tool/* | examples/*/.metadata \
+          | examples/*/pubspec.lock | examples/*/.flutter-plugins* | examples/*/.idea/* | examples/*.iml \
+          | examples/*.md) continue ;;
+      esac
       grep -Iq . "$f" 2> /dev/null && echo "$f"
     done
 }

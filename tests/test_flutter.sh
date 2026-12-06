@@ -364,3 +364,34 @@ test_unreadable_deps_file_aborts() {
   assert_contains "$OUT" "Cannot read"
   assert_not_contains "$(cat "$STUB_LOG")" "ssh"
 }
+
+# The demo app in examples/fp5_demo must be deployable with ./fp5 flutter-deploy.
+test_demo_app_is_deployable() {
+  local d="$ROOT/examples/fp5_demo" name
+  [ -f "$d/pubspec.yaml" ] || _fail "examples/fp5_demo/pubspec.yaml is missing"
+  [ -f "$d/lib/main.dart" ] || _fail "examples/fp5_demo/lib/main.dart is missing"
+  # shellcheck source=/dev/null
+  name="$(. "$ROOT/lib/flutter.sh" && _pubspec_name "$d/pubspec.yaml")"
+  assert_eq "fp5_demo" "$name" "demo app name"
+  # flutter create makes linux/ and build/; they are not our files.
+  assert_contains "$(cat "$d/.gitignore")" "/linux/"
+  assert_contains "$(cat "$d/.gitignore")" "/build/"
+  assert_contains "$(cat "$d/README.md")" "flutter create --platforms=linux --project-name fp5_demo ."
+}
+
+# FP5_HOST from the environment wins over fp5.conf (for example Wi-Fi instead of USB).
+test_env_host_wins_over_config() {
+  _fsetup
+  echo "FP5_HOST=10.66.0.1" >> "$T/conf"
+  FP5_HOST=192.168.1.16 assert_status 0 ./fp5 flutter-deploy "$P"
+  assert_contains "$(grep '^rsync ' "$STUB_LOG")" "tester@192.168.1.16:apps/hello_fp5/"
+}
+
+# Without FP5_HOST in the environment, fp5.conf is used.
+test_config_host_without_env() {
+  _fsetup
+  echo "FP5_HOST=10.66.0.7" >> "$T/conf"
+  unset FP5_HOST
+  assert_status 0 ./fp5 flutter-deploy "$P"
+  assert_contains "$(grep '^rsync ' "$STUB_LOG")" "tester@10.66.0.7:apps/hello_fp5/"
+}

@@ -33,7 +33,8 @@ FP5_KEYMAP=de
 # Folder for images, logs and the known_hosts file of the phone
 FP5_OUT=./out
 FP5_FLUTTER_CHANNEL=stable
-# Address of the phone on the USB network
+# Address of the phone on the USB network. FP5_HOST in the environment wins,
+# for example: FP5_HOST=192.168.1.16 ./fp5 ssh (Wi-Fi, needs fp5-ssh-wlan on)
 FP5_HOST=10.66.0.1
 # Local port for the VNC tunnel (./fp5 vnc). Not 5900: macOS Screen Sharing may use it.
 FP5_VNC_LOCAL_PORT=5901

@@ -131,6 +131,7 @@ device/                  files copied into the image (and usable on the phone):
   usr/share/fp5/overlay/phaseN/ config files (sshd, nftables, apt, polkit, phoc.ini, systemd units)
   usr/share/fp5/hooks/phaseN.sh per-phase hook
 tests/                   lib.sh (asserts, stubs), run.sh, test_*.sh (unit), integration/test_*.sh (Mac/Docker)
+examples/fp5_demo/       Flutter demo/test app (FPS, touch, keyboard, GPU info); linux/ is made by flutter create (git-ignored)
 docs/guide.md            user guide (simple English) + on-device acceptance checklist
 docs/superpowers/        design spec and implementation plan (German, historical)
 wiki/                    GitHub wiki checkout (separate repo, the user commits it)

@@ -139,10 +139,12 @@ ssh_opts() {
 
 # load_config: reads ${FP5_CONFIG:-./fp5.conf}, sets defaults, checks required values.
 load_config() {
-  local conf="${FP5_CONFIG:-./fp5.conf}"
+  local conf="${FP5_CONFIG:-./fp5.conf}" env_host="${FP5_HOST:-}"
   [ -f "$conf" ] || die "Config file '$conf' is missing. Create it with: cp config/fp5.conf.example fp5.conf"
   # shellcheck disable=SC1090
   . "$conf"
+  # FP5_HOST from the environment wins (for example the phone's Wi-Fi address).
+  [ -z "$env_host" ] || FP5_HOST="$env_host"
 
   : "${FP5_HOSTNAME:=fp5}"
   : "${FP5_SSH_PUBKEY_FILE:=~/.ssh/id_ed25519.pub}"
