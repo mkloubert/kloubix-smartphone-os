@@ -38,3 +38,10 @@ for wants in "$dir"/etc/systemd/system/*.wants/phosh.service; do
   fi
 done
 systemctl --root="$dir" disable phosh.service
+
+# Speaker routing now, on the phone only (udev does it at each boot). The
+# build runs this hook in a chroot, where "/" is also the target, so check the
+# kernel command line of the running system: only the FP5 has mobile.model=fp5.
+if grep -qw 'mobile.model=fp5' "${FP5_CMDLINE:-/proc/cmdline}" 2> /dev/null; then
+  "$dir/usr/local/sbin/fp5-audio-route" || true
+fi

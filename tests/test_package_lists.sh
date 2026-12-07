@@ -74,3 +74,13 @@ test_phase1_has_dnsmasq_base() {
   sed 's/#.*//' device/usr/share/fp5/packages/phase1.list | tr -s ' \t' '\n\n' | grep -qx dnsmasq-base \
     || _fail "dnsmasq-base is missing in phase1.list"
 }
+
+# Speaker sound for all apps (spec 2026-12-07-audio-speaker). No rtkit.
+test_phase2_has_audio() {
+  local words p
+  words="$(sed 's/#.*//' device/usr/share/fp5/packages/phase2.list | tr -s ' \t' '\n\n')"
+  for p in pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils; do
+    printf '%s\n' "$words" | grep -qx "$p" || _fail "$p is missing in phase2.list"
+  done
+  case "$words" in *rtkit*) _fail "rtkit must not be in phase2.list" ;; esac
+}

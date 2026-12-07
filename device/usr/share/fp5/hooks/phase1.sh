@@ -57,3 +57,22 @@ done
 # (see fp5-dtb-usb). Fix the installed kernels now; later kernel updates run
 # it through /etc/kernel/postinst.d/fp5-dtb-usb. It never fails.
 FP5_DTB_ROOT="${dir%/}" sh "$dir/usr/local/sbin/fp5-dtb-usb" || true
+
+# Speaker firmware: our droid-juicer list for the FP5 = Mobian's list + the
+# amplifier firmware (spec 2026-12-07-audio-speaker). dpkg-divert keeps
+# Mobian's file as .mobian, so a droid-juicer update does not overwrite ours.
+# A second run changes nothing (dpkg-divert --add is a no-op then).
+install_juicer_list() {
+  local conf=/usr/share/droid-juicer/configs/fairphone,fp5.toml
+  local ours="$dir/usr/share/fp5/droid-juicer/fairphone,fp5.toml"
+  if [ ! -d "$dir/usr/share/droid-juicer/configs" ]; then
+    echo "INFO: droid-juicer is not installed, no speaker firmware list."
+    return 0
+  fi
+  if ! dpkg-divert --root="$dir" --local --rename --divert "$conf.mobian" --add "$conf"; then
+    echo "ERROR: dpkg-divert for $conf failed. The speaker firmware list was not installed." >&2
+    exit 1
+  fi
+  cp "$ours" "$dir$conf"
+}
+install_juicer_list

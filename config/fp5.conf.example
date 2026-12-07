@@ -23,9 +23,9 @@ FP5_USER=
 FP5_SSH_PUBKEY_FILE=~/.ssh/id_ed25519.pub
 
 FP5_HOSTNAME=fp5
-# Kernel: 6.18 (default, from Mobian staging), 6.12 or 7.3 (not tested).
-# With 6.12 the FP5 screen is very slow (display errors on every frame).
-FP5_KERNEL=6.18
+# Kernel: 7.3 (default, from Mobian staging, speaker sound), 6.18 (no speaker)
+# or 6.12 (no speaker; the FP5 screen is very slow, display errors on every frame).
+FP5_KERNEL=7.3
 FP5_IMAGE_SIZE=6G
 FP5_LOCALE=de_DE.UTF-8
 FP5_TIMEZONE=Europe/Berlin

@@ -28,7 +28,7 @@ export FP5_LOCALE="${FP5_LOCALE:-de_DE.UTF-8}"
 export FP5_TIMEZONE="${FP5_TIMEZONE:-Europe/Berlin}"
 export FP5_KEYMAP="${FP5_KEYMAP:-de}"
 export FP5_HOSTNAME="${FP5_HOSTNAME:-fp5}"
-FP5_KERNEL="${FP5_KERNEL:-6.18}"
+FP5_KERNEL="${FP5_KERNEL:-7.3}"
 
 TEST_USER=tester
 TEST_PASSWORD=test-password-123
@@ -62,6 +62,18 @@ echo "==> finalize_rootfs"
 
 echo "==> checks"
 assert_eq "1" "$(cat "$R/etc/fp5-phase")" "/etc/fp5-phase"
+
+# Speaker firmware: our droid-juicer list replaces Mobian's (dpkg-divert) and
+# keeps every file of Mobian's list (spec 2026-12-07-audio-speaker).
+J="$R/usr/share/droid-juicer/configs/fairphone,fp5.toml"
+assert_contains "$(dpkg-divert --root="$R" --list)" "fairphone,fp5.toml.mobian"
+[ -f "$J.mobian" ] || _fail "Mobian's droid-juicer list was not kept as $J.mobian"
+assert_contains "$(cat "$J")" 'rename = "aw88261_acf.bin"'
+while IFS= read -r line; do
+  case "$line" in
+    *'name = "'*) grep -qF -- "$line" "$J" || _fail "our droid-juicer list misses: $line" ;;
+  esac
+done < "$J.mobian"
 
 assert_eq "1000" "$(chroot "$R" getent passwd "$TEST_USER" | cut -d: -f3)" "UID of $TEST_USER"
 groups="$(chroot "$R" id -nG "$TEST_USER")"

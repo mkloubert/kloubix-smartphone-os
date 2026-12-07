@@ -40,15 +40,15 @@ test_kernel_validation() {
   assert_contains "$OUT" "6.12, 6.18, 7.3"
 }
 
-# Kernel 6.18 is the default: with 6.12 the FP5 display is very slow
-# (device, 2026-12-06; spec 2026-12-06-kernel-6-18).
-test_default_kernel_is_6_18() {
+# Kernel 7.3 is the default: it is the only Mobian kernel with the speaker
+# amplifiers (spec 2026-12-07-audio-speaker). 6.12 has a very slow display.
+test_default_kernel_is_7_3() {
   echo "ssh-ed25519 AAAA test@mac" > "$T/key.pub"
   printf 'FP5_USER=tester\nFP5_SSH_PUBKEY_FILE=%s\n' "$T/key.pub" > "$T/conf"
   # shellcheck disable=SC1091
   OUT="$(unset FP5_KERNEL; FP5_CONFIG="$T/conf"; export FP5_CONFIG; . lib/common.sh; load_config; echo "kernel=$FP5_KERNEL")"
-  assert_contains "$OUT" "kernel=6.18"
-  grep -q '^FP5_KERNEL=6.18$' config/fp5.conf.example || _fail "fp5.conf.example does not set FP5_KERNEL=6.18"
+  assert_contains "$OUT" "kernel=7.3"
+  grep -q '^FP5_KERNEL=7.3$' config/fp5.conf.example || _fail "fp5.conf.example does not set FP5_KERNEL=7.3"
 }
 
 test_valid_config_reaches_command() {

@@ -1,0 +1,43 @@
+#!/bin/sh
+# KloubiX Smartphone OS
+# Copyright (C) 2026  Marcel Joachim Kloubert
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# fp5-audio-route [CARD]: turn on the DSP routing from MultiMedia1 (the first
+# playback device) to the speaker amplifiers (QUINARY MI2S) on the sound card
+# "Fairphone 5". Without it the speaker stays silent (device, 2026-12-07).
+# udev runs it when a sound card appears (90-fp5-audio.rules). Without a card
+# number it checks all cards. Other cards are not changed. It never fails.
+# Spec: docs/superpowers/specs/2026-12-07-audio-speaker-design.md
+
+ASOUND="${FP5_ASOUND:-/proc/asound}"
+CTL="QUIN_MI2S_RX Audio Mixer MultiMedia1"
+
+route_card() {
+  if ! amixer -q -c "$1" cset name="$CTL" on > /dev/null 2>&1; then
+    echo "fp5-audio-route: WARNING: card $1: cannot turn on '$CTL'. No speaker sound (needs kernel 7.3)." >&2
+    return 0
+  fi
+  echo "fp5-audio-route: card $1: speaker routing on."
+}
+
+[ -r "$ASOUND/cards" ] || exit 0
+# The card lines look like " 0 [F5             ]: qcm6490 - Fairphone 5".
+for n in $(awk '/^ *[0-9]+ \[/ && / - Fairphone 5 *$/ { print $1 }' "$ASOUND/cards"); do
+  if [ "$#" -eq 0 ] || [ "$1" = "$n" ]; then
+    route_card "$n"
+  fi
+done
+exit 0

@@ -5,9 +5,9 @@ Rules marked **MUST** / **NEVER** are strict. Everything else is guidance and ma
 
 **Status: work in progress.** Unit tests pass. On the Mac, the integration tests `rootfs`, `image`, `build`
 (phase 1) and `flutter_smoke` (phase-3 rootfs, no SDK) passed on 2026-12-06 (logs in `out/*.log`); `rootfs` and
-`image` passed again with kernel 6.18 the same day. Phase 1 is
+`image` passed again with kernel 6.18 the same day, and with kernel 7.3 + audio on 2026-12-07. Speaker sound works on the device (2026-12-07). Phase 1 is
 built, flashed and accepted on the FP5 (2026-12-06). Phase 2 runs on the device (installed with `fp5-phase 2`;
-browser, terminal and on-screen keyboard work, smooth only with kernel 6.18). Phase 3 is not tested on the device yet.
+browser, terminal and on-screen keyboard work, smooth only with kernel 6.18). Phase 3: installed on the device with `fp5-phase 3`; the demo app `examples/fp5_demo` was deployed over Wi-Fi and runs (user report, 2026-12-06).
 See "Open items / WIP".
 
 ---
@@ -25,7 +25,7 @@ It is built on a Mac (Apple silicon) inside Docker and flashed with fastboot. Th
 | 3 | Run Linux apps built with current Flutter (GTK3, arm64) | `phase3.list` (+ `phase3-sdk.list` with `--with-sdk`) |
 
 Purpose (user): a development/experimentation device for existing Linux apps and the user's own Flutter apps
-(Flutter is a must). Calls and audio are **not** goals.
+(Flutter is a must). Speaker sound for all apps is a goal (since 2026-12-07); calls and the microphone are **not**.
 
 ## 2. Hard rules (MUST / NEVER)
 
@@ -125,6 +125,8 @@ device/                  files copied into the image (and usable on the phone):
                                 writes /etc/fp5-phase
   usr/local/sbin/fp5-ssh-wlan   open/close SSH on wlan0 (nftables include)
   usr/local/sbin/fp5-sdcard     encrypt the SD card (LUKS2 + key file auto-unlock)
+  usr/local/sbin/fp5-audio-route  speaker routing on the card "Fairphone 5" (udev rule 90-fp5-audio.rules, phase 2)
+  usr/share/fp5/droid-juicer/   our droid-juicer list for the FP5 (+ speaker firmware); phase 1 hook diverts Mobian's
   usr/local/sbin/fp5-usb-free-udc  unbind the built-in g_ether (RNDIS) before mobile-usb-gadget (ECM for macOS)
   usr/local/bin/desk            start/stop Phosh, autostart, vnc on|off|status
   usr/share/fp5/packages/       phase*.list
@@ -147,8 +149,9 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
   source (`mobian_sources_content`); its copy `0001mobian.sources` is removed once the package file exists. Mobian's
   `non-free-firmware` has only firmware for other phones (bes2600, librem5, ov5640, pinephonepro; checked on the device).
   Integration `rootfs` passed on 2026-12-06 with no "configured multiple times" warning and a clean `dpkg --verify`.
-- **Kernel:** exactly one FP5 kernel from `FP5_KERNEL` (default `6.18` = `linux-image-6.18-sc7280` from Mobian
-  `staging`, pin priority 100, so staging gives only the kernel; `6.12` from trixie; `7.3` allowed but not tested).
+- **Kernel:** exactly one FP5 kernel from `FP5_KERNEL` (default `7.3` since 2026-12-07 = `linux-image-7.3-sc7280`
+  from Mobian `staging`, the only one with speaker drivers; `6.18` also from staging, smooth display, no speaker;
+  staging has pin priority 100, so it gives only the kernel; `6.12` from trixie, very slow display).
   `install_kernel` (`builder/lib/rootfs.sh`) installs it after the phase 1 overlay and fails unless exactly one
   `linux-image-*-sc7280` is installed (a second kernel would write itself into `boot` on its next update).
   `phase1.list` has `qcom-support-common` (droid-juicer, qcom-phone-utils, rmtfs, mobile-usb-networking) instead of
@@ -176,6 +179,25 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
   30 s on 6.12, 0 with blink off). Overlay `etc/tmpfiles.d/fp5-fbcon.conf` turns the blink off at boot, and
   `etc/sysctl.d/90-fp5-console.conf` (`kernel.printk = 3 4 1 3`) keeps kernel errors off the console (journal only).
   The console text is upside down (panel mounted rotated); not fixed.
+- **Audio spike (device, 2026-12-07, by hand; now in the project, see `fp5-audio-route` and `51-fp5-audio.conf`):** speaker sound works with Mobian
+  `linux-image-7.3-sc7280` 7.3.7 (its DTB has the two `aw88261` amps from upstream commit 83f13e07c521, module
+  `snd-soc-aw88261`). 6.18 has no speaker nodes. Firmware: Android `vendor/firmware/aw882xx_acf.bin` (in `super`)
+  copied with droid-juicer (own test config `-d fp5-audio-test`, `rename = "aw88261_acf.bin"`) to
+  `/lib/firmware/updates/qcom/qcm6490/fairphone5/aw88261_acf.bin`; both amps load it (chip id 2113). Card
+  `F5` "Fairphone 5" (MultiMedia1-3). Routing: `amixer -c0 cset name='QUIN_MI2S_RX Audio Mixer MultiMedia1' on`,
+  then `speaker-test -D plughw:0,0 -c 2 -r 48000 -t sine` is audible. Amp controls `Amplifier L/R PCM Playback
+  Volume` (0-360, 270 = -22.5 dB), `Profile Set` (Music/Receiver). `alsactl store` keeps the routing over a reboot.
+  PipeWire (`pipewire pipewire-pulse pipewire-alsa wireplumber`): without UCM the card starts with profile `off`
+  (`api.acp.auto-profile = false`); profile `stereo-fallback` maps to port `analog-output-headphones` (availability
+  group "Legacy 1"), which is unavailable without a headset, so WirePlumber links nothing ("no target node
+  available"). Profile `pro-audio` (`wpctl set-profile <card> 2`) works: `pw-play` is audible. A FP5 UCM profile
+  should replace this. `rtkit` is not installed (PipeWire warns). WirePlumber does not keep `pro-audio` over a
+  reboot (card is back to `off`, "Dummy Output"); a rule in `~/.config/wireplumber/wireplumber.conf.d/
+  51-fp5-test.conf` (`monitor.alsa.rules`, match `api.alsa.card.name = "Fairphone 5"`, `update-props =
+  { device.profile = "pro-audio" }`) makes it stick: sound after reboot (device, 2026-12-07).
+  `wcd938x` codec also binds on 7.3. Display on 7.3: first boot after install was slow, second boot smooth with 0
+  kickoff timeouts (cause of the slow first boot unknown). droid-juicer's run with the test config likely replaced
+  `/var/lib/droid-juicer/status.json` (only matters for `droid-juicer --cleanup`).
 - **unl0kr** is installed in a separate, later apt step (`phase1-late.list`): otherwise the kernel postinst runs
   update-initramfs before unl0kr's conffile is configured and fails.
 - **boot.img:** mkbootimg `--header_version 2 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --second_offset 0x0
@@ -289,9 +311,12 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
 
 - [ ] On-device acceptance checklist in `docs/guide.md`: P1 passed on 2026-12-06 (user report: SSH key-only and no root,
       units, growfs 94G, battery, firewall, Wi-Fi + apt, `fp5-ssh-wlan` on/off, unlock on screen and over SSH with a
-      wrong passphrase refused). Unlock time not written down yet. P2, P3, VNC and kernel update not run yet.
+      wrong passphrase refused). Unlock time not written down yet. P3 passed on 2026-12-07 (`fp5_demo` from the Phosh icon: about 60 FPS,
+      0 `kickoff timeout`, multi-touch, on-screen keyboard; GPU: the app holds 3 fds on `/dev/dri/renderD128`, which
+      llvmpipe does not open; `EGL_LOG_LEVEL=debug` printed nothing). P2 sound passed; rest of P2, VNC and kernel
+      update not run yet.
 - [ ] Confirm on the device: phoc scale (output name `DSI-1` confirmed),
-      unlock time with the fixed argon2id cost, GPU rendering for Flutter apps (no llvmpipe), wayvnc with phoc,
+      unlock time with the fixed argon2id cost, wayvnc with phoc,
       and the right device path for `cryptsetup luksChangeKey`.
 - [ ] Deferred review items (low risk), see the ledger: proxy variables not passed into the build chroot; Ctrl-C
       while reading secrets may leave terminal echo off; `doctor` sources `fp5.conf` directly; unquoted path in flash
@@ -303,7 +328,8 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
 - [ ] Kernel 6.18 in the project (2026-12-06): unit tests pass; integration `rootfs` and `image` with 6.18 passed
       (`image` log shows `fp5-dtb-usb: set dr_mode to peripheral`). Not run yet: `build`/`flutter_smoke` with 6.18
       and a new image on the device. The running phone was moved to 6.18 (device files copied, `fp5-phase` again,
-      6.12 and `sc7280-support` purged, 2026-12-06). Kernel 7.3: not tested with the fixes.
+      6.12 and `sc7280-support` purged, 2026-12-06). Kernel 7.3 (audio test, 2026-12-07): both 6.18 fixes work
+      (`dr_mode` set by the hook, modules in the initramfs, touch and unlock on the screen); the phone runs 7.3 now.
 - [ ] USB stops working on 6.18 some minutes after boot (device, 2026-12-06, seen in two boots): `dmesg` shows
       `dwc3-qcom a600000.usb: remote wakeup not configured`, then the UDC stays in `default`, link state `Suspend`,
       `usb0` DOWN; replugging and another Mac port do not help. Not runtime PM (`power/control` is `on`). Rebinding
@@ -316,7 +342,12 @@ wiki/                    GitHub wiki checkout (separate repo, the user commits i
       `-e` string relies on rsync honouring quotes (Samba rsync and current Apple openrsync do); the known_hosts entry
       is removed only after `fastboot reboot` succeeds; consider masking unused modem/audio units (qcom-modem-setup,
       q6voiced, rmtfs, tqftpserv) to save boot time and attack surface.
-- [ ] Ideas not started: calls/audio (explicitly not a goal so far), buffyboard if it reaches Debian.
+- [x] Audio (goal since 2026-12-07: speaker sound for all apps): done (spec/plan 2026-12-07-audio-speaker). Integration
+      `rootfs`/`image` with 7.3 passed. Phone moved with the guide steps; after purging 6.18 and a reboot: `7.3-sc7280`,
+      0 `kickoff timeout`, routing `on`, sink `Built-in Audio Pro` default, Firefox sound (user, 2026-12-07).
+      Over SSH `amixer` needs sudo (`/dev/snd/*` is `root:audio` 660). PipeWire warns about missing RTKit (harmless so
+      far). Ideas: an FP5 UCM profile instead of "pro-audio" (headset/mic later); rtkit if sound crackles.
+- [ ] Ideas not started: calls/mic, buffyboard if it reaches Debian.
 
 ## 9. Extending this file
 

@@ -91,7 +91,7 @@ Main settings (defaults in `config/fp5.conf.example`):
 - `FP5_USER`: user name on the phone (required).
 - `FP5_SSH_PUBKEY_FILE`: your public SSH key (default `~/.ssh/id_ed25519.pub`).
 - `FP5_HOSTNAME`: host name of the phone (default `fp5`).
-- `FP5_KERNEL`: 6.18 (default, from Mobian staging), 6.12 or 7.3 (7.3 is not tested). With 6.12 the screen is very slow: every frame waits for a display timeout (measured on the device). Only this one kernel is installed.
+- `FP5_KERNEL`: 7.3 (default, from Mobian staging, speaker sound), 6.18 (no speaker) or 6.12 (no speaker). With 6.12 the screen is very slow: every frame waits for a display timeout (measured on the device). Only this one kernel is installed.
 - `FP5_IMAGE_SIZE` (default `6G`) and `FP5_OUT` (default `./out`).
 - `FP5_LOCALE` (default `de_DE.UTF-8`), `FP5_TIMEZONE` (default `Europe/Berlin`) and `FP5_KEYMAP` (default `de`). Change them if you are not in Germany.
 - `FP5_FLUTTER_CHANNEL`: Flutter channel (default `stable`).
@@ -330,6 +330,29 @@ sudo apt purge sc7280-support linux-image-6.12-sc7280
 
 If the phone does not start after step 5, unlock on the screen or flash the boot image of your build (`./fp5 flash --boot-only <prefix>.boot.img`). 6.12 is still installed at that point.
 
+Sound:
+
+- Only kernel 7.3 has the drivers for the two speaker amplifiers (AW88261). With 6.18 or 6.12 there is no speaker sound.
+- The amplifiers need the firmware `aw88261_acf.bin`. droid-juicer copies it from the Android vendor partition (there it is `aw882xx_acf.bin`) on the first boot, with the other firmware. The phase 1 hook installs our droid-juicer list for the FP5 in place of Mobian's (`dpkg-divert`; Mobian's file stays as `fairphone,fp5.toml.mobian`).
+- Phase 2 installs PipeWire. A WirePlumber rule (`/etc/wireplumber/wireplumber.conf.d/51-fp5-audio.conf`) starts the sound card with the profile "Pro Audio". A udev rule runs `fp5-audio-route` when the card appears: it turns on the routing to the amplifiers.
+- The top speaker (earpiece) and the bottom speaker always play together. The volume in Phosh is a software volume.
+- Not supported: microphone, calls, headphones (the USB-C port is USB device only).
+
+Move a phone to kernel 7.3 with sound (no new image needed; the phone has phase 2):
+
+1. Copy the new `device/` files to the phone and apply the phase again, like steps 1 and 2 of the move to 6.18 above. `fp5-phase` installs the droid-juicer list, PipeWire and the rules.
+2. Check the amplifier firmware. droid-juicer runs by itself only on the first boot of an image. Run it by hand only if the file is missing, and before step 3: it writes the boot partition for the running kernel.
+
+```sh
+ls /lib/firmware/updates/qcom/qcm6490/fairphone5/aw88261_acf.bin || sudo droid-juicer
+```
+
+3. Install kernel 7.3 like step 3 of the move to 6.18 (the staging source is already there): `sudo apt install --no-install-recommends linux-image-7.3-sc7280`. Check the boot partition like step 4 (it must show `7.3-sc7280` and `peripheral`).
+4. Restart and unlock. Check `uname -r` shows `7.3-sc7280`. Then remove 6.18: `sudo apt purge linux-image-6.18-sc7280`.
+5. Check the sound: `wpctl status` shows `Built-in Audio Pro` with a `*`, and `pw-play /usr/share/sounds/alsa/Front_Center.wav` is audible.
+
+If you tested sound by hand before, remove the test files: `sudo rm -f /usr/share/droid-juicer/configs/fp5-audio-test.toml` and `rm -f ~/.config/wireplumber/wireplumber.conf.d/51-fp5-test.conf`.
+
 Rescue:
 
 - Fastboot mode (power + volume down) is always available.
@@ -420,6 +443,12 @@ journalctl --user -u fp5-wayvnc
   4. `./fp5 unlock --shell` opens a shell in the initramfs. The log of the USB network is in `/run/fp5-usbnet.log`.
   5. `Connection refused` after the unlock is normal: the initramfs is gone and the system starts. Use `./fp5 ssh`.
 - `./fp5 flutter-deploy` says rsync is missing on the phone: run `sudo fp5-phase 3` on the phone.
+- No sound from the speaker. Check in this order:
+  1. `uname -r` must be `7.3-sc7280` (6.18 and 6.12 have no speaker drivers).
+  2. `cat /proc/asound/cards` must show `Fairphone 5`.
+  3. `find /lib/firmware -iname 'aw88261*'` must find the firmware. If not: `sudo droid-juicer`, then restart (droid-juicer writes the boot partition for the running kernel, so run it only when 7.3 is running).
+  4. `sudo amixer -c 0 cget name='QUIN_MI2S_RX Audio Mixer MultiMedia1'` must end with `values=on` (over SSH, `amixer` needs `sudo`: `/dev/snd/*` belongs to group `audio`). Use the card number from `/proc/asound/cards` if it is not `0`. If not: `sudo fp5-audio-route`.
+  5. `wpctl status` must show `Built-in Audio Pro` with a `*`. If you see only `Dummy Output`: the WirePlumber rule is missing. Apply your phase again (`sudo fp5-phase "$(cat /etc/fp5-phase)"`), then `systemctl --user restart wireplumber`.
 - macOS Screen Sharing refuses the VNC connection: use RealVNC Viewer or TigerVNC.
 
 ## 12. Acceptance checklist
@@ -438,6 +467,7 @@ Do this on the phone. Tick each item.
 - [ ] P2: `desk start` shows Phosh. Touch and the on-screen keyboard work. The scale is readable (`wlr-randr` or `journalctl -b -u phosh` gives the output name; if it is not `DSI-1`, change `phoc.ini`). `desk stop` goes back to the console.
 - [ ] P2: `systemd-analyze verify` shows no errors for `fp5-desk-stop.service` and `fp5-firstboot.service`. `desk stop` works from a terminal inside Phosh (polkit rule).
 - [ ] P1 (optional): `sudo fp5-sdcard encrypt` encrypts an inserted SD card. After a reboot it is mounted at `/media/sdcard` with no extra prompt. The phone also boots without a card.
+- [ ] P2: Firefox plays sound from the speaker (kernel 7.3). After a restart there is still sound, and `sudo dmesg | grep -ciE 'kickoff timeout'` shows 0.
 - [ ] P2: `./fp5 vnc` shows the Phosh screen on the Mac. Mouse clicks and keyboard input work. From another device in the Wi-Fi, port 5900 is closed.
 - [ ] P2: `./fp5 vnc`: after closing with Ctrl-C, `desk vnc status` on the phone says `off`.
 - [ ] P3: `./fp5 flutter-deploy <app>` installs the app. It starts from Phosh, renders with the GPU (no `llvmpipe` in the `flutter` logs) and reacts to touch.

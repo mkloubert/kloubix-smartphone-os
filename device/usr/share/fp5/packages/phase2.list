@@ -20,3 +20,8 @@ firefox-esr  # web browser
 fonts-noto-core  # fonts
 polkitd  # permission service
 wayvnc  # remote screen over the SSH tunnel (./fp5 vnc)
+pipewire  # sound server: all apps share the speaker (spec 2026-12-07-audio-speaker)
+pipewire-pulse  # PulseAudio apps (Firefox) play through PipeWire
+pipewire-alsa  # ALSA apps play through PipeWire
+wireplumber  # PipeWire session manager (51-fp5-audio.conf picks the card profile)
+alsa-utils  # amixer for fp5-audio-route (speaker routing)
